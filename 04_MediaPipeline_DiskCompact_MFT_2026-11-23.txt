@@ -1,0 +1,75 @@
+# ==============================================================================
+# 💿 SCRIPT 2 (FULL): CLEANUP OF OLD SIDS, NTFS METADATA, AND MFT CONSOLIDATION
+# Version: 2026-11-23 | Run once as Administrator!
+# ==============================================================================
+
+Write-Host "💿 STARTING FULL CLEANUP (SID / METADATA / DISM / MFT / TRIM)..." -ForegroundColor Cyan
+
+# ------------------------------------------------------------------------------
+# STEP 1. REMOVE ORPHANED SIDS (S-1-5-21-...) IN PERMISSIONS OF C: HOT ZONES
+# ------------------------------------------------------------------------------
+Write-Host "`n[1/5] Cleaning orphaned (dead) SIDs in permission tables of drive C:..." -ForegroundColor Yellow
+
+function Remove-OrphanedSids ($TargetDir) {
+    if (-not (Test-Path -LiteralPath $TargetDir)) { return }
+    Get-ChildItem -LiteralPath $TargetDir -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+            $Acl = $_.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Access)
+            $Modified = $false
+            foreach ($Rule in $Acl.Access) {
+                $IdStr = $Rule.IdentityReference.Value
+                # Remove only unresolved SIDs of deleted local/domain accounts (S-1-5-21-...)
+                if ($IdStr -match '^S-1-5-21-\d+-\d+-\d+-\d+$') {
+                    $Acl.RemoveAccessRule($Rule) | Out-Null
+                    $Modified = $true
+                }
+            }
+            if ($Modified) { $_.SetAccessControl($Acl) }
+        } catch {}
+    }
+}
+
+foreach ($Zone in @("C:\ProgramData\MediaPipeline", "C:\ProgramData\Microsoft\Windows\DeliveryOptimization", "C:\Windows\Temp")) {
+    Remove-OrphanedSids $Zone
+}
+Write-Host "  ✅ Orphaned SIDs in working zones cleaned." -ForegroundColor Green
+
+# ------------------------------------------------------------------------------
+# STEP 2. CLEAN DEAD REGISTRY ENTRIES (MUICACHE) AND NTFS METADATA JOURNAL
+# ------------------------------------------------------------------------------
+Write-Host "`n[2/5] Resetting outdated MuiCache entries and NTFS transaction journal ($UsnJrnl)..." -ForegroundColor Yellow
+
+$MuiPath = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache"
+if (Test-Path -LiteralPath $MuiPath) {
+    Remove-Item -LiteralPath $MuiPath -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Recreate the NTFS change journal on drive C: to remove millions of old records before MFT consolidation
+fsutil usn deletejournal /d C: | Out-Null
+Write-Host "  ✅ Outdated MuiCache entries and NTFS journal on drive C: reset." -ForegroundColor Green
+
+# ------------------------------------------------------------------------------
+# STEP 3. CLEANUP COMPONENT STORE (DISM) AND TEMPORARY CACHES
+# ------------------------------------------------------------------------------
+Write-Host "`n[3/5] Cleaning outdated components in WinSxS (DISM) and caches..." -ForegroundColor Yellow
+Dism.exe /Online /Cleanup-Image /StartComponentCleanup
+Stop-Service -Name "dosvc" -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache\*" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "C:\Windows\Temp\*" -Recurse -Force -ErrorAction SilentlyContinue
+Start-Service -Name "dosvc" -ErrorAction SilentlyContinue
+Write-Host "  ✅ Component store and caches cleaned." -ForegroundColor Green
+
+# ------------------------------------------------------------------------------
+# STEP 4. MFT FILE TABLE AND FREE SPACE CONSOLIDATION ON DRIVE C:
+# ------------------------------------------------------------------------------
+Write-Host "`n[4/5] Consolidating MFT file table on drive C:..." -ForegroundColor Yellow
+defrag.exe C: /X /U /V
+Write-Host "  ✅ MFT table and free space on drive C: consolidated." -ForegroundColor Green
+
+# ------------------------------------------------------------------------------
+# STEP 5. HARDWARE ReTrim OF SYSTEM NVMe SSD (DRIVE C: ONLY)
+# ------------------------------------------------------------------------------
+Write-Host "`n[5/5] Performing hardware ReTrim for system NVMe volume C:..." -ForegroundColor Yellow
+Optimize-Volume -DriveLetter C -ReTrim -Verbose
+
+Write-Host "`n🏁 FULL CLEANUP (SID + NTFS JOURNAL + DISM + MFT + ReTrim) COMPLETED!" -ForegroundColor Cyan
