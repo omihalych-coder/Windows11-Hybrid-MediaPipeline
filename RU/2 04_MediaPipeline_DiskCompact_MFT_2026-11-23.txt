@@ -1,0 +1,75 @@
+# ==============================================================================
+# 💿 СКРИПТ 2 (ПОЛНЫЙ): ОЧИСТКА СТАРЫХ SID, МЕТАДАННЫХ NTFS И УПЛОТНЕНИЕ MFT
+# Версия: 2026-11-23 | Запускать разово от имени Администратора!
+# ==============================================================================
+
+Write-Host "💿 ЗАПУСК ПОЛНОЙ ОЧИСТКИ (SID / МЕТАДАННЫЕ / DISM / MFT / TRIM)..." -ForegroundColor Cyan
+
+# ------------------------------------------------------------------------------
+# ШАГ 1. УДАЛЕНИЕ ОСИРОТЕВШИХ SID (S-1-5-21-...) В ПРАВАХ ДОСТУПА ГОРЯЧИХ ЗОН C:
+# ------------------------------------------------------------------------------
+Write-Host "`n[1/5] Очистка осиротевших (мёртвых) SID в таблицах прав диска C:..." -ForegroundColor Yellow
+
+function Remove-OrphanedSids ($TargetDir) {
+    if (-not (Test-Path -LiteralPath $TargetDir)) { return }
+    Get-ChildItem -LiteralPath $TargetDir -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+            $Acl = $_.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Access)
+            $Modified = $false
+            foreach ($Rule in $Acl.Access) {
+                $IdStr = $Rule.IdentityReference.Value
+                # Удаляем только неразрешимые SID удалённых локальных/доменных аккаунтов (S-1-5-21-...)
+                if ($IdStr -match '^S-1-5-21-\d+-\d+-\d+-\d+$') {
+                    $Acl.RemoveAccessRule($Rule) | Out-Null
+                    $Modified = $true
+                }
+            }
+            if ($Modified) { $_.SetAccessControl($Acl) }
+        } catch {}
+    }
+}
+
+foreach ($Zone in @("C:\ProgramData\MediaPipeline", "C:\ProgramData\Microsoft\Windows\DeliveryOptimization", "C:\Windows\Temp")) {
+    Remove-OrphanedSids $Zone
+}
+Write-Host "  ✅ Осиротевшие SID в рабочих зонах очищены." -ForegroundColor Green
+
+# ------------------------------------------------------------------------------
+# ШАГ 2. ОЧИСТКА МЁРТВЫХ ЗАПИСЕЙ РЕЕСТРА (MUICACHE) И ЖУРНАЛА МЕТАДАННЫХ NTFS
+# ------------------------------------------------------------------------------
+Write-Host "`n[2/5] Сброс устаревших записей MuiCache и журнала транзакций NTFS ($UsnJrnl)..." -ForegroundColor Yellow
+
+$MuiPath = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache"
+if (Test-Path -LiteralPath $MuiPath) {
+    Remove-Item -LiteralPath $MuiPath -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Пересоздаём журнал изменений NTFS на диске C:, чтобы убрать миллионы старых записей перед уплотнением MFT
+fsutil usn deletejournal /d C: | Out-Null
+Write-Host "  ✅ Устаревшие записи MuiCache и журнал NTFS на диске C: сброшены." -ForegroundColor Green
+
+# ------------------------------------------------------------------------------
+# ШАГ 3. ОЧИСТКА КОМПОНЕНТНОГО ХРАНИЛИЩА (DISM) И ВРЕМЕННЫХ КЭШЕЙ
+# ------------------------------------------------------------------------------
+Write-Host "`n[3/5] Очистка устаревших компонентов в WinSxS (DISM) и кэшей..." -ForegroundColor Yellow
+Dism.exe /Online /Cleanup-Image /StartComponentCleanup
+Stop-Service -Name "dosvc" -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache\*" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "C:\Windows\Temp\*" -Recurse -Force -ErrorAction SilentlyContinue
+Start-Service -Name "dosvc" -ErrorAction SilentlyContinue
+Write-Host "  ✅ Хранилище компонентов и кэши очищены." -ForegroundColor Green
+
+# ------------------------------------------------------------------------------
+# ШАГ 4. УПЛОТНЕНИЕ ТАБЛИЦЫ ФАЙЛОВ MFT И СВОБОДНОГО ПРОСТРАНСТВА НА ДИСКЕ C:
+# ------------------------------------------------------------------------------
+Write-Host "`n[4/5] Уплотнение таблицы файлов MFT на диске C:..." -ForegroundColor Yellow
+defrag.exe C: /X /U /V
+Write-Host "  ✅ Таблица MFT и свободное пространство диска C: уплотнены." -ForegroundColor Green
+
+# ------------------------------------------------------------------------------
+# ШАГ 5. АППАРАТНЫЙ ReTrim СИСТЕМНОГО NVMe SSD (ТОЛЬКО ДИСК C:)
+# ------------------------------------------------------------------------------
+Write-Host "`n[5/5] Выполнение аппаратного ReTrim для системного NVMe-тома C:..." -ForegroundColor Yellow
+Optimize-Volume -DriveLetter C -ReTrim -Verbose
+
+Write-Host "`n🏁 ПОЛНАЯ ОЧИСТКА (SID + ЖУРНАЛ NTFS + DISM + MFT + ReTrim) ЗАВЕРШЕНА!" -ForegroundColor Cyan
