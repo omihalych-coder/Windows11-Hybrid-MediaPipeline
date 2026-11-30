@@ -60,5 +60,25 @@ The audio bus (Intel Smart Sound + Cirrus Logic Smart Amp) is isolated on a dedi
 Unlike aggressive "tweakers," this system does not slice browsers (Chrome, Edge, Firefox) across specific cores (which breaks internal Mojo IPC synchronization and causes tab freezes); instead, it grants them full access to all threads alongside Intel Quick Sync hardware decoding and proper Display P3 / ICC v4 color profiling.
 7. Direct Storage Path (DirectStorage / BypassIO) and Kernel Offloading via EcoQoS
 Instead of dangerously stripping out Windows services, 46 background processes and telemetry tasks are shifted into hardware-level EcoQoS power-efficiency mode managed by Intel Thread Director, while NVMe data reads operate directly via BypassIO without redundant metadata caching.
-8. Continuity of Active Buses on AC Power
+---
+
+## NEXT-GENERATION EVOLUTION: THE `Citadel/` ARCHITECTURE (`v11.1 FINAL`)
+
+> **Important Note:** The files in the root directory (`v10.4 FINAL`) serve strictly as the **foundational baseline** of the project. Through further empirical research, 60-second idle CPU profiling, and per-process A/B testing, the architecture has evolved significantly further. **The next-generation implementation inside the [`Citadel/`](./Citadel) directory delivers substantially superior visual purity, audio depth, and system responsiveness.**
+
+### Key Architectural Leaps in `Citadel/` (`v11.1 FINAL`)
+1. **Citadel & Guard Core Topology (`Core 0` & `Core 3`):** Clears all background shell bindings (`explorer.exe`, ASUS utilities) off all 8 P-cores. `Core 3` acts as a silent physical buffer (`Guard Core`) isolating the Visual Citadel (`Core 1–2 + E1` / `3846`) from peripheral buses (`Core 4–7`), while `Core 0` (closest to the IMC) remains a clean first-line reserve for active workloads and games.
+2. **Local Audio Citadel (`Core 7 + E2` / `61568`) & Event-Driven Audio Hook:** Moves `audiodg.exe` off `Core 3` onto `Core 7 + E2` (`61568`) alongside hardware audio IRQs (`0x80`), eliminating cross-bus audio traffic past the video cores. An event-driven scheduled task (`MediaPipeline_AudioEvent_Pin`, triggered by `Microsoft-Windows-Audio/Operational`) instantly re-applies `61568` whenever `audiodg.exe` respawns after silence—with **zero background polling loops**.
+3. **Bidirectional User-Session Bridges (`v11.1`):** Event-driven session agents bridging the user shell (`E3`) with graphics (`E1`) or audio (`E2`) receive dual-cluster `CPU Set` masks without `EcoQoS` (`fontdrvhost` → `986886`; `igfxEM`, `AsusOSD`, session `NVDisplay.Container` → `986880`; session `RtkAudUService64 -background` → `1044480`), removing cross-cluster IPC latency during window, font, and OSD updates.
+4. **Functional Zoning of All 4 E-Clusters (`E1–E4`):** Separates local display helpers (`E1 = 3840`), local audio services (`E2 = 61440`), the interactive shell and native UI brokers (`E3 = 983040`), and heavy background/web/telemetry processes (`msedgewebview2`, `Widgets`, `NVDisplay.Container LocalSystem`, `WUDFHost`, and 30 background services locked into `E4 = 15728640 + EcoQoS`).
+5. **True `Zero-Loop One-Shot` Execution:** Replaces the 30-second background polling loop with a two-pass startup configurator (`5s + 35s`) that exits RAM completely (`0.0%` idle scheduler overhead).
+
+### Contents of `Citadel/`
+* **`Citadel/02_MediaPipeline_Citadel_v11.1_FINAL_2026-11-30.ps1`** — Master configuration script implementing Citadel routing, Session Bridges, Event-Driven Audio, and `Zero-Loop One-Shot`.
+* **`Citadel/ProtocolScanner_v11.1_FINAL.ps1`** — Standalone read-only auditor verifying **22 protocols across 5 categories** (target: `22 ACTIVE / 0 SLEEPING`).
+* **`Citadel/02.1_MediaPipeline_Manifest_v11.1_FINAL_2026-11-30.md`** — Complete 6-level architectural manifest (`Level 0` + `LAW-1..11` → `COR-1..11` → `RR-1..16` → `HYP-1..9` → `PER-1..8`).
+* **`Citadel/02.2_MediaPipeline_Experiment_Report_v11.1_FINAL_2026-11-30.md`** — Empirical test log, 60-second idle CPU profiling, `Session 1` audit, and rejected hypotheses.
+* **`Citadel/00_AI_ANCHOR_MediaPipeline_v11.1.txt`** — Updated AI context anchor and engineering ruleset for `v11.1 FINAL`.
+
+9. Continuity of Active Buses on AC Power
 An additional measure for response stability: disabling dynamic micro-sleep states on active buses (PCIe ASPM, USB Selective Suspend, NVMe DISKIDLE/APST, Wi-Fi SMPS) strictly when plugged into AC power, while fully preserving default power-saving behavior on battery (DC).
