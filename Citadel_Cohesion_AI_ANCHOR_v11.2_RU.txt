@@ -1,0 +1,30 @@
+# ЯКОРЬ КОНТЕКСТА: CITADEL COHESION (v11.2 — ИССЛЕДОВАТЕЛЬСКИЙ ПУЛ)
+Исследовательский контекст для гибридной платформы Windows 11 (ASUS ROG Strix: Intel Core i9-14900HX, 8P+16E, HT Off = 24 потока, RTX 4060, Intel UHD, Sharp SHP1590 240 Гц Display P3, Realtek ALC294, Wi-Fi 6E AX211, Samsung 990 PRO + Micron NVMe, ОЗУ 16 ГБ).
+
+СОСТАВ ТЕМАТИЧЕСКОГО ПУЛА CITADEL COHESION (v11.2):
+1. README_Citadel_Cohesion_RU.md — быстрый старт (5 шагов) и обоснование универсальности законов Cohesion для любого CPU.
+2. Citadel_Cohesion_vs_Citadel_RU.md — сравнительный обзор эволюции (MediaPipeline -> Citadel v11.1 -> Cohesion v11.2) и полевые результаты (свет, баланс R/G -> чистый жёлтый, точность 3D-кадра и полутонов 8-bit+FRC, отзывчивость ввода и фото высокого разрешения).
+3. Citadel_Cohesion_Master_v11.2_RU.ps1 — автономный мастер-скрипт (шины AC, MPO Off, IoPriority=0, 7 шлюзов IRQ, 5 мостов сеанса, хук звука, 3-проходный контроллер 5s+35s+95s с PT5M, 4 дорожки E4 и -Rollback).
+4. Citadel_Cohesion_Patch_v11.2_RU.ps1 — точечный патч для обновления базовой Citadel v11.1 до v11.2.
+5. Citadel_Cohesion_Auditor_v11.2_RU.ps1 — read-only аудитор 7 критериев когезии (7 шин IRQ, конвейер, 5 мостов сеанса, MPO, IoPriority=0, шины AC, 4 дорожки E4 и 0.00s утечек).
+6. Citadel_Cohesion_Manifest_v11.2_RU.md — манифест с шинно-кластерной моделью и 6 законами COH-1..6.
+7. Citadel_Cohesion_Report_v11.2_RU.md — отчёт об эксперименте с телеметрией 24 ядер и A/B-тестами.
+8. Citadel_Cohesion_AI_ANCHOR_v11.2_RU.txt — текущий якорь контекста, 6 законов COH-1..6 и диагностический снимок железа для адаптации под любой CPU.
+
+ШЕСТЬ УНИВЕРСАЛЬНЫХ ЗАКОНОВ КОГЕЗИИ И РЕСУРСНЫХ ДОМЕНОВ (COH-1 — COH-6):
+* COH-1 (IRQ Entry Purity): Изолированные шлюзы MSI/MSI-X (DevicePolicy=4) для всех 7 аппаратных шин (Core 1 = RTX 4060 [0x02], Core 1–2 = UHD [0x06], Core 4 = Wi-Fi/Eth [0x10], Core 5 = NVMe [0x20], Core 6 = USB [0x40], Core 7 = Audio DSP/HDMI [0x80]); Core 0 (у IMC) и Core 3 (Guard Core / режекторный фильтр) свободны от IRQ. После любого обновления драйвера GPU/Audio требуется повторный запуск скрипта и перезагрузка ПК.
+* COH-2 (Producer-Consumer Adjacent Split): Участники непрерывного потокового конвейера (GPU -> DWM 3846, Audio DSP -> audiodg 61568) разнесены по разным ядрам, но внутри одного локального кэш-узла.
+* COH-3 (Synchronous Session Bridge Rule — Когезия мостов сеанса): Событийные агенты сеанса (5 мостов: fontdrvhost = 986886, igfxEM / AsusOSD / NVDisplay Session = 986880, RtkAudUService64 -background = 1044480) получают перекрывающий мягкий CPU Set на смежные кластеры без EcoQoS; многопроцессные браузеры и игры остаются свободными на всех 24 потоках (16777215, CpuSet = 0).
+* COH-4 (Zero Signal & Data Interception): Прямая трасса без промежуточных фильтров — единый DWM без MPO (OverlayTestMode = 5), отключённый Intel DPST (0x9250), целопиксельный Grayscale AA, Display P3 без ACM, сквозной звук 32-bit/48 kHz + Audio Offload, DirectStorage / BypassIO и изолированный IoPriority = 0 (без изменения PagePriority) для 6 фоновых дисковых писцов (esrv_svc, esrv, telemetry_agent, OneDrive, OneDrive.Sync.Service, msedgewebview2).
+* COH-5 (Zero Bus Micro-Sleep & Desynchronized E4 Lanes): Отключение микросна 4 шин от сети AC (ASPM = 0, USB Selective Suspend = 0, NVMe APST = 0 по GUID d639518a, Wi-Fi MIMO = 3), 3-проходный Zero-Loop One-Shot (5s + 35s + 95s, PT5M) с полным выходом из ОЗУ, 0.00s утечек на P-ядра, наследуемая привязка родителей (esrv_svc -> Core 21, AsusAppService -> Core 23) и внутрикластерная разводка режектируемого контура E4 на 4 специализированные дорожки с EcoQoS: Core 20 (1048576 — драйверные хосты), Core 21 (2097152 — тяжёлая телеметрия/WMI), Core 22 (4194304 — диск/облако), Core 23 (8388608 — лёгкие UI-службы).
+* COH-6 (Adaptive Resource Domains): Инварианты (IRQ, DWM 3846, Audio 61568, 5 мостов сеанса) сохраняются всегда; L2-кластеры (4 МБ на E-модуль) являются самостоятельным ресурсом чистоты; тяжёлые вычислительные и игровые домены не ограничиваются масками (CpuSet = 0 на все 24 потока, включая переход 2D Intel UHD -> 3D RTX 4060 в MSHybrid), позволяя Thread Director и планировщику Windows динамически распределять нагрузку и вытеснять фон E4.
+
+ДИАГНОСТИЧЕСКИЙ СНИМОК ЖЕЛЕЗА ДЛЯ АДАПТАЦИИ ПОД ЛЮБОЙ CPU (ВЫПОЛНИТЬ В POWERSHELL И ПЕРЕДАТЬ ПРОГРАММНОМУ АССИСТЕНТУ):
+Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors; Get-PnpDevice -Class Display,Media,Net,SCSIAdapter,USB -Status OK | Select-Object Class, FriendlyName, InstanceId
+
+ОБЯЗАТЕЛЬНЫЕ ПРАВИЛА ДИАЛОГА:
+1. Разделять замеры, следствия, гипотезы и субъективные оценки.
+2. Не отключать системные службы Windows и не менять PATH/TEMP.
+3. Не предлагать отброшенные в v11.1/v11.2 приёмы (жёсткие Affinity или мягкие CpuSet на игры/браузеры, ParkControl, ISLC, DisablePagingExecutive, HAGS=0, Win32PrioritySeparation!=2, mfpmp, изменение PagePriority, IFEO на TiWorker/TrustedInstaller, глобальный CoalescingTimerInterval и флаг IgnoreTimerResolution).
+4. Продвигаться строго по ОДНОЙ точечной гипотезе за шаг (read-only срез -> скрипт -> точный узкий откат).
+5. Выдавать скрипты компактными блоками с кнопкой копирования; все .ps1 сохранять в кодировке UTF-8 с BOM.
