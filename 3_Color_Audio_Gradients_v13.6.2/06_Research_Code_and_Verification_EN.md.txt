@@ -1,0 +1,40 @@
+# 📐 RESEARCH CODE & VERIFICATION RULES (`v13.6.2 FINAL`)
+
+> **Document Purpose:** A formalized three-tier rulebook for testers, system engineers, and developers. Separated intentionally from the overview article: no general narrative here—only exact reproducibility criteria, boundaries for Windows 11 kernel intervention, and deep verification protocols.
+
+---
+
+## Tier I. Three Fundamental Laws of Topological Noise (Axiomatics)
+
+1. **Law of Minimal Intervention (*Constraint Architecture*):**  
+   The less a control system interferes with the natural flow of the scheduler, the higher the phase coherence of end-to-end signal pipelines. The architect's role is not to "command" the kernel, but to remove spatial conflicts.
+2. **Law of Preserved Autonomy (*Planned Freedom*):**  
+   An active process should have a *preference* (a "home address" via a soft `CPU Set`), not an *obligation* (a "cage"). Temporary thread migration during peak loads is normal `Intel Thread Director` behavior, not a fault.
+3. **Law of Observation Cost & Episodic Action:**  
+   Observation itself becomes part of the system and introduces noise (`ETW`, `Audit 4688`, resident watchdogs holding `~80 MB RAM` with `.NET GC` wakeups). A supervisor should exist only as a brief pulse (*event $\rightarrow$ delta fix $\rightarrow$ exit to `0 MB RAM`*).
+
+---
+
+## Tier II. Eleven Engineering Rules of Routing & Environment Protection
+
+1. **Native or Nothing:** Use exclusively standard OS mechanisms (`powercfg`, `IFEO`, `MMCSS`, `MSI-X IRQ Policy`, `CPU Sets`, `Task Scheduler`). Unsigned drivers (`BYOVD`) and stripping Windows services are forbidden.
+2. **Separate Competitors, Keep Allies Together:** Hardware gateways (`GPU`, `Audio`, `USB xHCI`, `NVMe`, `Network`) are separated onto distinct P-Cores with `Device IRQ = 0x00` buffers (`Core 0` and `Core 3`), while coupled pipeline links (`DWM` + display gateway, `audiodg` + audio gateway) stay within the same `L2` cache domain.
+3. **Bus Proximity Outweighs Priority:** Pushing system `svchost` processes to the far edge of the `Ring Bus` with `EcoQoS` stretches short `ALPC` calls to the `IMC` and degrades color; a short bus arm behind the `Core 3` breakwater (`E2_Right = 49152`, `EcoQoS = Off`) preserves signal purity.
+4. **Soft Over Hard by Default:** `Hard Affinity` is permitted only for heavy background vendor diagnostics (`Cold` on `Core 23`), and strictly forbidden for `audiodg`, `DWM`, games, and multi-process browsers (`Mojo IPC`).
+5. **Keepers and Feedback Loops Are Untouchable:** OS/network integrity services (`WlanSvc`, `nsi`, `Dnscache`, `CryptSvc`, `StorSvc`, `StateRepository`) and thermal/power feedback nodes (`ipf_uf`, `esrv_svc`, `CompatTelRunner`, `mfpmp`) remain in native `Auto` mode without `IFEO`.
+6. **Zero-Millisecond Impulse I/O Dampening:** Periodic updaters and loggers are intercepted via native `IFEO (Idle + IoPriority = 0)` without altering `PagePriority` and without pinning to a far core.
+7. **Locale & Platform Independence:** Only universal `SID`s, numeric indices, and kernel event IDs are permitted in code and audits.
+8. **Reversibility Before Execution & Dry Run (`-WhatIf`):** Every change is preceded by an exact snapshot of stock OS settings (`Backup` + `-Rollback`), and porting to new hardware starts with a read-only dry run.
+9. **Negative Results = Protective Barrier:** Every rejected hypothesis is recorded in the Stop-List with exact conditions, preventing repeated dead-end loops.
+10. **Single Source of Truth & Falsifiable Audit:** Master and Auditor read a single `Routes` table; every audit check must be capable of reporting `FAIL`.
+11. **Physical Justification for Every Mask:** Any setting lacking a clear basis in cache topology, bus layout, or output protocols goes into deferred hypotheses rather than the standard.
+
+---
+
+## Tier III. Deep Verification Protocol for Testers & Developers
+
+Four primary verification methods are established to validate and scale project findings:
+1. **Separating Two Influence Contours (Signal vs. Time):** Independent testing of the **Signal Path** (`MPO Off`, `DPST Off`, `ACM Off`, `Grayscale AA`, `Display P3` profile—via colorimeter and pixel-exact capture) and **Time-Domain Isolation** (`IRQ`, `CPU Sets`, `IFEO`, `AC` bus continuity—via `FrameTime` and audio buffer stability).
+2. **Blind Leave-One-Out Testing (`A` $\rightarrow$ `B` $\rightarrow$ `A`):** Disabling each of the 6 configuration groups one at a time under a blind key (target threshold `8/10` or `9/10` hits) to identify the minimal core tweak set and simplify profiles for entry-level PCs.
+3. **Cumulative Cohesion Stability Telemetry:** Measuring the percentage of critical nodes holding their assigned `CPU Set` over time without forced restarts, alongside `Core 0` / `Core 3` external interrupt silence.
+4. **Behavioral Role Classification Over Hardcoded `.exe` Lists:** Identifying unknown processes by `ALPC` activity, `BasePriority`, `SessionId`, idle `WriteOperationCount` growth, `PPL` protection, or shared `svchost` hosting to auto-build profiles for any CPU (`Intel Core Ultra`, `AMD Ryzen / X3D`, homogeneous CPUs).

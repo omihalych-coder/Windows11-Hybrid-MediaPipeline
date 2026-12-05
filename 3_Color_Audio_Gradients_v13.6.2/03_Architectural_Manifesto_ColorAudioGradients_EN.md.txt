@@ -1,0 +1,84 @@
+# 🧭 CITADEL ARCHITECTURAL MANIFESTO: Physics of Color, Audio & Gradients via Asymmetric Coherence and Zero Footprint (`v13.6.2 FINAL`)
+
+> **Project Mission:** Overcome "Corporate Latency" in standard client Windows 11 on hybrid and multi-core processors, transforming the OS into a deterministic, acoustically and visually transparent media pipeline—through phase and cache coherence of threads and interrupts with zero background footprint from the control system itself (`0 MB RAM`).
+
+---
+
+## I. Synthesis of Four Engineering Schools & Explorer Stance
+
+The Citadel architecture unites proven principles from four industrial disciplines, adapting them for unmodified Windows 11 without stripping system components or using unsigned drivers:
+1. **Hard Real-Time Systems (`Linux RT / PREEMPT_RT`):** Isolating critical hardware interrupts from compute cores (`IRQ Affinity`) and reserving buffer cores (`Device IRQ = 0x00`: *Silence Guard Core* / Breakwater).
+2. **Studio Audio Engineering (`Pro Audio / DAW`):** Continuous power-bus clocking (`PCIe ASPM`, `USB`), high multimedia scheduler priority (`MMCSS`), and prohibiting hard thread pinning on child audio pipelines (`audiodg.exe` + `APO`).
+3. **Direct Optical Output (`Wayland DRM-KMS / Apple Display Pipeline`):** Eliminating double software quantization (`Windows ACM` on `8-bit + FRC` panels), disabling multi-plane overlays (`MPO Off`), dynamic panel auto-contrast (`DPST Off`), and chromatic subpixel font fringing (`Grayscale AA`).
+4. **High-Throughput Data Exchange (`Xbox DirectStorage / HPC`):** `L2/L3` cache locality, `Ring Ratio` bus multiplier protection, `BypassIO` direct storage paths, and preemptive dampening of impulse I/O storms via `IFEO IoPriority = 0`.
+
+**Methodological Principle:** This is a high-density exploratory investigation guided directly by unmistakable perceptual improvements in gradient smoothness, micro-contrast, and soundstage depth. The refined system of laws and rules (see `06_Research_Code_and_Verification_EN.md`) is shared with developers and testers as a reproducible foundation for deep instrumental and blind verification.
+
+---
+
+## II. Theory of Topological Noise & Three Fundamental Laws
+
+Perceptual quality depends not merely on raw core compute, but on the **spatial cost of every thread**—which `L2` caches it shares, which `Ring Bus` stops and `IDI` controller hops its `ALPC` traffic traverses, and which neighboring processes it forces awake. Live experiments establish **three laws of coherence**:
+
+1. **Law of Minimal Intervention (*Constraint Architecture*):** The less a control system interferes with the natural scheduler flow, the higher the phase coherence of end-to-end signal pipelines.
+2. **Law of Preserved Autonomy (*Planned Freedom*):** An executive process should have a *preference* ("home address" via a soft `CPU Set`), not an *obligation* ("cage").
+3. **Law of Observation Cost & Episodic Action:** Observation itself becomes part of the system and injects noise (`ETW`, `Audit 4688`, resident watchdogs holding `~80 MB RAM` with `.NET GC` wakeups). A good controller exists only at the moment of need (*event $\rightarrow$ delta fix $\rightarrow$ exit to `0 MB RAM`*).
+
+---
+
+## III. Physics of Three Perceptual Channels: Color, Audio, Gradients
+
+Here we strictly distinguish the **direct signal path** (altering pixel values and spectral balance) from **time-domain isolation** (stabilizing millisecond `Present` frame pacing and audio buffers without interfering with the panel's internal `FRC` hardware clock):
+
+### 1. Color, Gradients & Spectral Clarity (`Visual & Gradient Coherence`)
+* **Direct Signal Path:** Disabling double software quantization (`Windows ACM`) on a 240Hz `8-bit + FRC` panel (`Sharp SHP1590`), native `Display P3` output, disabling `DWM` multi-plane overlays (`MPO Off = 5`), disabling panel auto-contrast (`Intel DPST Off = 0x9250`), and enabling luminance-only font smoothing (`Grayscale AA`).
+* **Mirrored Intra-Cluster Asymmetry (`E1`):** Desktop compositor `dwm.exe` (`774`) and high-priority display driver host `WUDFHost (Priority >= 13)` + 5 display services (`3072`, `EcoQoS = Off`) are kept inside **one shared 4 MB L2 cache module (`E1`)**, but placed on **opposite execution edges** (eliminating local `L1/L2` arbiter contention), while browsers decode on the iGPU (`GpuPreference = 1`). Together, this lifts the gray veil over the white point, restores a natural sunlit white tone, and aligns `R/G` channels into pure yellow without gradient banding.
+
+### 2. Audio & Phase Transparency (`Acoustic Coherence`)
+* **Mirrored Asymmetry (`E2`) & Prohibition of Hard Masks:** `Audio DSP` and `NVIDIA HDMI Audio` interrupts are pinned to `Core 7` (`0x80`), `audiodg.exe` runs on the left edge of `E2` (`12416`, `EcoQoS = Off`), while audio services (`DAX3API`, `IntelAudioService`, active `RtkAudUService64`) and 6 background `svchost` instances sit on the right edge of `E2` (`49152`, `EcoQoS = Off`) behind the physical breakwater of empty `Core 3` (**Guard Core Breakwater**). Soft `CPU Sets` (instead of hard affinity masks) preserve `Intel Thread Director` freedom for child `APO` threads and maintain a wide soundstage.
+
+### 3. Input, Peripherals & "Inverse-First" (`Input & E4 Desynchronization`)
+* Scheduler primary core (`Core 0`) and Silence Core (`Core 3`) have zero assigned external devices (**`Device IRQ = 0x00`**, carrying only system APIC timer and IPI traffic). The input contour (`E3_Left = 196608`, `Core 16–17`, `EcoQoS = Off`) is isolated from the exclusive `USB 3.20 xHCI` controller (`Core 6`, `0x40`), while the far background pool `E4` is split into 4 regular lanes (`Core 20..23`) with `IoPriority = 0` for 12 sleeping updaters and loggers—protecting the `Ring Ratio` multiplier, `36 MB L3` cache, and `NVMe` bandwidth.
+---
+
+## IV. Five Engineering Principles of the Citadel Core
+
+### Principle 1. Differentiated Isolation & "Scheduler Freedom" (*Planned Freedom*)
+A hybrid processor (`P-Cores` + `E-Core` clusters sharing `4 MB L2` per module) and `Intel Thread Director` require differentiated control mechanisms:
+* Active **Executors** require **soft rails (`CPU Sets`) + disabled power throttling (`EcoQoS = Off`)**—the process receives a "home address" in a dedicated cache cluster while retaining freedom to maneuver. Brief thread migration to spare resources during peak load is **normal scheduler freedom**, not a fault.
+* Heavy **resident vendor diagnostic collectors** (`AsusSystemAnalysis`, `AsusSystemDiagnosis`), prone to parasitic migration onto `P-Cores` during analysis spikes, require **hard locking (`Hard Affinity`) on the outermost E-Core (`Core 23`)** without throttling storage I/O.
+
+### Principle 2. Preemptive Zero-Millisecond Dampening of Impulse I/O Storms
+Beyond continuously running processes, scene purity is disrupted by **sleeping external updaters and periodic pollers** waking on timers. Intercepting these processes via native **`IFEO` (`CpuPriorityClass = Idle`, `IoPriority = 0`, without pinning to far `Core 23`)** triggers at **millisecond 0** of process creation with zero resident threads in RAM and zero RAM page eviction (`PagePriority` untouched).
+
+### Principle 3. Inviolability of System Keepers & Feedback Loops
+Core OS and network integrity services (`WlanSvc`, `nsi`, `Dnscache`, `CryptSvc`, `StorSvc`, `StateRepository`), system scanners (`CompatTelRunner`), and direct power/thermal feedback nodes (`ipf_uf`, `esrv_svc`, `mfpmp`, `Bluetooth`) must remain under full native scheduler selection (`CpuSet = 0 / Auto`, no `IFEO`) to preserve `Thermal Velocity Boost` responsiveness and avoid hidden locks in shared `svchost` containers.
+
+### Principle 4. Fileless Core, Single Source of Truth & Full Reversibility
+* **Zero Disk Artifacts:** The precompiled Win32 library (`ModernAffinity.dll`), single routing table (`Routes -Depth 5`), and execution scripts live inside the protected registry key `HKLM:\SOFTWARE\Citadel` secured strictly by universal `SID`s (`SYSTEM` and `Administrators`).
+* **Exact Full Backup:** A snapshot of stock OS settings guarantees 100% surgical restoration (`-Rollback`), and porting to new hardware begins with a read-only dry run (`-WhatIf`). For systems of any tier (including legacy dual-core PCs), standalone NTFS utilities `Extras` (`HotZones_NoIndex_ACL` and `DiskCompact_MFT`) are provided.
+
+### Principle 5. Scaling Topology to Homogeneous CPUs & Enabled `HT/SMT`
+* **Enabled `Hyper-Threading / SMT`:** Both logical threads of each physical core are always paired as an indivisible bitmask (e.g., `P0 = 0x03`, `P1 = 0x0C`).
+* **Homogeneous CPUs Without E-Cores (6–8 identical cores):** A central physical core acts as the Breakwater separating graphics `IRQ` (`Core 1`) from peripherals (`Core 3–5`), while the outermost physical core/thread pair serves as the far `E4` pool. Legacy dual-core PCs use `AC` bus continuity, `MPO Off`, `Grayscale AA`, `IFEO IoPriority = 0`, and NTFS `Extras`.
+
+---
+
+## V. Six-Class Functional Metamodel of Computational Roles (`v13.6.2 FINAL`)
+
+Analysis of the `Routes` architecture demonstrates that Citadel's process classification transcends specific Windows binary names and forms a **universal 6-class role model** within complex computing environments:
+
+| Functional Role | Node Nature & Behavior | Engineering Policy (`v13.6.2 FINAL`) | Empirical Rationale |
+| :--- | :--- | :--- | :--- |
+| **1. Executors** | Produce the final output on the critical signal path (`DWM`, `audiodg`, display/audio services, `explorer`, active games, and browsers). | **Soft rails (`CPU Sets` "home address") + `EcoQoS = Off`** in `E1`–`E3` clusters (browsers and games run across all 24 threads `CpuSet = 0`). | Preserves `L2` cache coherence without constricting child `APO` threads or blocking `Intel Thread Director`. |
+| **2. Gateways / Transitors** | Do not perform final rendering/audio, but bridge privilege and session boundaries (`fontdrvhost`, `igfxEM`, `AsusOSD`, `NVDisplay.Container *Session*`, `RtkAudUService64 *-background*`). | **Overlapping soft `CPU Sets`** straddling adjacent domains (`EcoQoS = Off` for active bridges). | Eliminates `L2` cache misses and stretched `ALPC` calls across the "desktop $\leftrightarrow$ driver" boundary. |
+| **3. Context Nodes** *(Dynamic, `Dyn = true`)* | Nodes with *shifting identity* whose role depends on context (`ctfmon` at `SessionId > 0`, `RuntimeBroker`, `ShellExperienceHost`, `SearchProtocolHost`, `DataExchangeHost`). | **Context-dependent routing (`Dyn = true`):** input goes to `E3_Left`, shell to `E3_Right`, background brokers to `E4_L23`. | Dynamically separates interactive and background instances of the exact same executable. |
+| **4. Dampers / Switches** *(`2A Cold`, `2B Switches`, `2C Sleeping`)* | Do not terminate processes, but bound their spatial or storage impact (`AsusSystemAnalysis`/`Diagnosis` in `Cold`; background agents in `E4`; **12** sleeping updaters and loggers). | **`2A (Cold)`:** hard lock on `Core 23` (`Hard Affinity = 8388608`, `BelowNormal`) without `IFEO`.<br>**`2B`:** soft `CPU Sets` in `E4` (`Eco = Auto`).<br>**`2C`:** native `IFEO (Idle + IoPriority = 0)` at 0 ms. | Suppresses heavy diagnostic migration onto P-Cores and `NVMe` queue bursts at `0 MB RAM` footprint. |
+| **5. Keepers & Feedback Loops** | Maintain environment integrity and power/thermal telemetry feedback (`WlanSvc`, `nsi`, `Dnscache`, `CryptSvc`, `StorSvc`, `StateRepository`, `CompatTelRunner`, `ipf_uf`, `esrv_svc`, `mfpmp`, `Bluetooth`). | **Full inviolability (`CpuSet = 0 / Auto`, no `IFEO`).** | Throttling power nodes (`ipf_uf`, `esrv_svc`) or shared `svchost` disrupts the `TVB` curve and induces visual "doubling." |
+| **6. Observers** | Monitoring and telemetry mechanisms. | **Prohibited in resident form (`0 MB RAM`, `Zero Kernel Trace`);** permitted only as an episodic pulse. | Observation itself becomes part of the system and injects noise into `Ring Bus` and `.NET GC`. |
+
+---
+
+## VI. Project Formula in One Sentence
+
+> **Absolute topological order across processor caches, buses, and interrupts with zero resident presence of the control system in RAM—allowing hardware to reveal the full depth and clarity of the signal without encountering a single artificial barrier.**

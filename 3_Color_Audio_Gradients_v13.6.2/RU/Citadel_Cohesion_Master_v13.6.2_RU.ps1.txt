@@ -1,0 +1,511 @@
+# ==============================================================================
+# 🏰 ЕДИНЫЙ МОНОЛИТНЫЙ МАСТЕР-СКРИПТ: CITADEL COHESION + SYSTEM OPTICS (v13.6.2 FINAL)
+# Архитектура: Zero Resident Footprint (0 МБ RAM в покое), Single Source of Truth
+#              (HKLM:\SOFTWARE\Citadel\Routes -Depth 5 с флагом Dyn), O(1) Hash Routing,
+#              12 Low-IO IFEO Agents, Hard-Pinned Diagnostics (Cold), Verified SID ACL.
+# Использование: .\Citadel_Cohesion_Master_v13.6.2_RU.ps1 [-Rollback]
+# Сохранять на диск в кодировке UTF-8 с BOM! Запускать от имени Администратора.
+# ==============================================================================
+param([switch]$Rollback)
+
+$ErrorActionPreference = "Stop"
+$RegRoot     = "HKLM:\SOFTWARE\Citadel"
+$BackupKey   = "$RegRoot\Backup"
+$LowIoAgents = @(
+    "esrv_svc.exe", "esrv.exe", "AsusSoftwareManagerAgent.exe", "telemetry_agent.exe",
+    "OneDrive.exe", "OneDrive.Sync.Service.exe", "msedgewebview2.exe",
+    "AsusUpdateChecker.exe", "MicrosoftEdgeUpdate.exe", "OneDriveStandaloneUpdater.exe",
+    "updater.exe", "platform_experience_helper.exe"
+)
+
+$DllCsCode = @'
+using System;
+using System.Runtime.InteropServices;
+
+public class ModernAffinity {
+    [StructLayout(LayoutKind.Sequential)] public struct PROCESS_POWER_THROTTLING_STATE { public uint Version; public uint ControlMask; public uint StateMask; }
+    [StructLayout(LayoutKind.Sequential)] public struct GROUP_AFFINITY { public ulong Mask; public ushort Group; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public ushort[] Reserved; }
+
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetProcessInformation(IntPtr hProcess, int ProcessInformationClass, ref PROCESS_POWER_THROTTLING_STATE ProcessInformation, int ProcessInformationSize);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetProcessInformation(IntPtr hProcess, int ProcessInformationClass, out PROCESS_POWER_THROTTLING_STATE ProcessInformation, int ProcessInformationSize);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetProcessDefaultCpuSetMasks(IntPtr Process, GROUP_AFFINITY[] CpuSetMasks, ushort CpuSetMaskCount);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetProcessDefaultCpuSetMasks(IntPtr Process, IntPtr CpuSetMasks, ushort CpuSetMaskCount);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetProcessDefaultCpuSetMasks(IntPtr Process, [Out] GROUP_AFFINITY[] CpuSetMasks, ushort CpuSetMaskCount, out ushort RequiredMaskCount);
+
+    public static ulong GetCpuSet(IntPtr handle) {
+        if (handle == IntPtr.Zero) return 0;
+        ushort req = 0;
+        GetProcessDefaultCpuSetMasks(handle, null, 0, out req);
+        if (req == 0) return 0;
+        var ga = new GROUP_AFFINITY[req];
+        return GetProcessDefaultCpuSetMasks(handle, ga, req, out req) ? ga[0].Mask : 0;
+    }
+
+    public static bool IsEcoQosOn(IntPtr handle) {
+        if (handle == IntPtr.Zero) return false;
+        var st = new PROCESS_POWER_THROTTLING_STATE();
+        if (!GetProcessInformation(handle, 4, out st, Marshal.SizeOf(st))) return false;
+        return ((st.ControlMask & 1) != 0) && ((st.StateMask & 1) != 0);
+    }
+
+    public static void SetEcoQos(IntPtr handle, bool enable) {
+        if (handle == IntPtr.Zero) return;
+        var state = new PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask = 1, StateMask = enable ? 1u : 0u };
+        SetProcessInformation(handle, 4, ref state, Marshal.SizeOf(state));
+    }
+
+    public static void SetEcoQosAuto(IntPtr handle) {
+        if (handle == IntPtr.Zero) return;
+        var state = new PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask = 0, StateMask = 0 };
+        SetProcessInformation(handle, 4, ref state, Marshal.SizeOf(state));
+    }
+
+    public static void SetCpuSet(IntPtr handle, ulong mask) {
+        if (handle == IntPtr.Zero) return;
+        if (mask == 0) { SetProcessDefaultCpuSetMasks(handle, IntPtr.Zero, 0); return; }
+        var ga = new GROUP_AFFINITY[] { new GROUP_AFFINITY { Mask = mask, Group = 0, Reserved = new ushort[] { 0, 0, 0 } } };
+        SetProcessDefaultCpuSetMasks(handle, ga, 1);
+    }
+
+    public static void EnsureRoute(IntPtr handle, ulong targetMask, int ecoMode) {
+        if (handle == IntPtr.Zero) return;
+        if (GetCpuSet(handle) != targetMask) SetCpuSet(handle, targetMask);
+        if (ecoMode == 0 || ecoMode == 1) {
+            bool wantEco = (ecoMode == 1);
+            if (IsEcoQosOn(handle) != wantEco) SetEcoQos(handle, wantEco);
+        }
+    }
+}
+'@
+
+function Get-CompiledDllBytes {
+    $TmpBase = [System.IO.Path]::GetTempFileName()
+    $TmpCs   = "$TmpBase.cs"; $TmpDll = "$TmpBase.dll"
+    try {
+        [System.IO.File]::WriteAllText($TmpCs, $DllCsCode, [System.Text.UTF8Encoding]::new($true))
+        $Csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+        if (-not (Test-Path $Csc)) { throw "Не найден компилятор .NET Framework: $Csc" }
+        & $Csc /nologo /optimize+ /target:library /out:$TmpDll $TmpCs | Out-Null
+        if (-not (Test-Path $TmpDll)) { throw "Ошибка компиляции ModernAffinity.dll" }
+        return [System.IO.File]::ReadAllBytes($TmpDll)
+    } finally { Remove-Item -Path $TmpBase, $TmpCs, $TmpDll -Force -ErrorAction SilentlyContinue }
+}
+
+function Set-CitadelSidAcl {
+    $PsBody = @'
+$k = 'HKLM:\SOFTWARE\Citadel'
+if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }
+$acl = New-Object System.Security.AccessControl.RegistrySecurity
+$acl.SetAccessRuleProtection($true, $false)
+$acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule([System.Security.Principal.SecurityIdentifier]'S-1-5-18',     'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+$acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule([System.Security.Principal.SecurityIdentifier]'S-1-5-32-544', 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+$acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule([System.Security.Principal.SecurityIdentifier]'S-1-5-32-545', 'ReadKey',     'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+Set-Acl -Path $k -AclObject $acl
+'@
+    $Enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($PsBody))
+    $Act = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -EncodedCommand $Enc"
+    Register-ScheduledTask -TaskName "Citadel_SetSidAcl" -Action $Act -User "SYSTEM" -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName "Citadel_SetSidAcl"
+    for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 150; if ((Get-ScheduledTask -TaskName "Citadel_SetSidAcl" -ErrorAction SilentlyContinue).State -ne "Running") { break } }
+    Unregister-ScheduledTask -TaskName "Citadel_SetSidAcl" -Confirm:$false -ErrorAction SilentlyContinue
+    $CheckAcl = (Get-Acl -Path $RegRoot).Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544" }
+    if (-not $CheckAcl) { throw "КРИТИЧЕСКИЙ СБОЙ: Не удалось подтвердить SID ACL на $RegRoot!" }
+}
+if ($Rollback) {
+    Write-Host "⏪ Полный точечный откат Citadel Cohesion v13.6.2 FINAL из эталонного бэкапа..." -ForegroundColor Yellow
+    if (Test-Path $RegRoot) { Set-CitadelSidAcl }
+    $RegData = Get-ItemProperty -Path $RegRoot -ErrorAction SilentlyContinue
+    $Bytes   = if ($RegData.DllBytes) { $RegData.DllBytes } else { Get-CompiledDllBytes }
+    if (-not ("ModernAffinity" -as [type])) { [System.Reflection.Assembly]::Load($Bytes) | Out-Null }
+
+    $AllTasks = @("MediaPipeline_DwmAudio_Pin", "MediaPipeline_AudioEvent_Pin", "MediaPipeline_SelfHeal_Pin", "MediaPipeline_CitadelWatch", "MediaPipeline_AudioWatch", "MediaPipeline_CitadelGuard", "MediaPipeline_InstantPulse", "MediaPipeline_BootCascade", "MediaPipeline_ColorOptics_Pin", "MediaPipeline_DualOpticsHook", "MediaPipeline_AudioTracePin")
+    foreach ($Task in $AllTasks) {
+        Stop-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue
+    }
+    Get-Process -Name "CitadelGuard" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+    $Bak = Get-ItemProperty -Path $BackupKey -ErrorAction SilentlyContinue
+    powercfg /setacvalueindex SCHEME_CURRENT SUB_PCIEXPRESS ASPM $(if ($null -ne $Bak.AC_ASPM) { $Bak.AC_ASPM } else { 2 })
+    powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 $(if ($null -ne $Bak.AC_USB) { $Bak.AC_USB } else { 1 })
+    powercfg /setacvalueindex SCHEME_CURRENT SUB_DISK DISKIDLE $(if ($null -ne $Bak.AC_DISK) { $Bak.AC_DISK } else { 20 })
+    powercfg /setacvalueindex SCHEME_CURRENT 0012ee47-9041-4b5d-9b77-535fba8b1442 d639518a-e56d-4345-8af2-b9f32fb26109 $(if ($null -ne $Bak.AC_NVME) { $Bak.AC_NVME } else { 1 })
+    powercfg /setactive SCHEME_CURRENT
+
+    Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue | ForEach-Object {
+        if ((Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DriverDesc -like "*Wi-Fi 6E AX211*") {
+            Remove-ItemProperty -Path $_.PSPath -Name "MIMOPowerSaveMode", "ThroughputBoosterEnabled" -ErrorAction SilentlyContinue
+        }
+    }
+    Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^\d{4}$' } | ForEach-Object {
+        if ((Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DriverDesc -like "*Intel*") {
+            Remove-ItemProperty -Path $_.PSPath -Name "FeatureTestControl" -ErrorAction SilentlyContinue
+        }
+    }
+
+    Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Name "OverlayTestMode" -ErrorAction SilentlyContinue
+    if ($Bak.HadAvalonDisplay1 -eq 1) {
+        $CtPath = "HKCU:\Software\Microsoft\Avalon.Graphics\DISPLAY1"; if (-not (Test-Path $CtPath)) { New-Item -Path $CtPath -Force | Out-Null }
+        if ($null -ne $Bak.ClearTypeLevel) { New-ItemProperty -Path $CtPath -Name "ClearTypeLevel" -Value $Bak.ClearTypeLevel -PropertyType DWord -Force | Out-Null } else { Remove-ItemProperty -Path $CtPath -Name "ClearTypeLevel" -ErrorAction SilentlyContinue }
+        if ($null -ne $Bak.EnhancedContrastLevel) { New-ItemProperty -Path $CtPath -Name "EnhancedContrastLevel" -Value $Bak.EnhancedContrastLevel -PropertyType DWord -Force | Out-Null } else { Remove-ItemProperty -Path $CtPath -Name "EnhancedContrastLevel" -ErrorAction SilentlyContinue }
+    } else { Remove-Item -Path "HKCU:\Software\Microsoft\Avalon.Graphics\DISPLAY1" -Recurse -Force -ErrorAction SilentlyContinue }
+    New-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "FontSmoothing"     -Value $(if ($null -ne $Bak.FontSmoothing) { $Bak.FontSmoothing } else { "2" }) -PropertyType String -Force | Out-Null
+    New-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "FontSmoothingType" -Value $(if ($null -ne $Bak.FontSmoothingType) { $Bak.FontSmoothingType } else { 2 }) -PropertyType DWord -Force | Out-Null
+    foreach ($B in @("C:\Program Files\Google\Chrome\Application\chrome.exe", "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "C:\Program Files\Mozilla Firefox\firefox.exe")) {
+        Remove-ItemProperty -Path "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences" -Name $B -ErrorAction SilentlyContinue
+    }
+    Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers" -Name "D:\0\0.exe" -ErrorAction SilentlyContinue
+
+    $MmBase = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks"
+    foreach ($Task in @("Games", "Playback", "Audio", "Pro Audio", "Distribution")) {
+        $TP = "$MmBase\$Task"
+        if (Test-Path $TP) {
+            New-ItemProperty $TP -Name "Priority" -Value $(if ($null -ne $Bak."MM_${Task}_Priority") { $Bak."MM_${Task}_Priority" } else { 2 }) -PropertyType DWord -Force | Out-Null
+            if ($Task -in @("Games", "Playback")) { New-ItemProperty $TP -Name "GPU Priority" -Value $(if ($null -ne $Bak."MM_${Task}_GPUPriority") { $Bak."MM_${Task}_GPUPriority" } else { 8 }) -PropertyType DWord -Force | Out-Null }
+            if ($Task -in @("Playback", "Audio", "Pro Audio", "Distribution")) { New-ItemProperty $TP -Name "Scheduling Category" -Value $(if ($null -ne $Bak."MM_${Task}_Category") { $Bak."MM_${Task}_Category" } else { "Medium" }) -PropertyType String -Force | Out-Null }
+        }
+    }
+    New-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" -Name "SystemResponsiveness" -Value $(if ($null -ne $Bak.SystemResponsiveness) { $Bak.SystemResponsiveness } else { 20 }) -PropertyType DWord -Force | Out-Null
+    fsutil behavior set memoryusage $(if ($null -ne $Bak.NtfsMemoryUsage) { $Bak.NtfsMemoryUsage } else { 1 }) | Out-Null
+    fsutil behavior set disablelastaccess $(if ($null -ne $Bak.LastAccess) { $Bak.LastAccess } else { 2 }) | Out-Null
+    fsutil behavior set disable8dot3 $(if ($null -ne $Bak.Dot3) { $Bak.Dot3 } else { 2 }) | Out-Null
+    if ($Bak.AudioLogWasEnabled -eq 0) { wevtutil sl "Microsoft-Windows-Audio/Operational" /e:false | Out-Null }
+
+    foreach ($Exe in $LowIoAgents) {
+        $PerfPath = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$Exe\PerfOptions"
+        if (Test-Path $PerfPath) {
+            Remove-ItemProperty -Path $PerfPath -Name "CpuPriorityClass", "IoPriority" -ErrorAction SilentlyContinue
+            if ((Get-Item $PerfPath).Property.Count -eq 0) { Remove-Item -Path $PerfPath -Force -ErrorAction SilentlyContinue }
+        }
+        $IfeoRoot = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$Exe"
+        if ((Test-Path $IfeoRoot) -and (Get-ChildItem $IfeoRoot).Count -eq 0 -and (Get-Item $IfeoRoot).Property.Count -eq 0) { Remove-Item -Path $IfeoRoot -Force -ErrorAction SilentlyContinue }
+    }
+    foreach ($Bus in @("HKLM:\SYSTEM\CurrentControlSet\Enum\PCI", "HKLM:\SYSTEM\CurrentControlSet\Enum\HDAUDIO")) {
+        Get-ChildItem $Bus -ErrorAction SilentlyContinue | ForEach-Object {
+            Get-ChildItem $_.PSPath -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -ne "Device Parameters" -and (Test-Path (Join-Path $_.PSPath "Device Parameters")) } | ForEach-Object {
+                $Pol = Join-Path $_.PSPath "Device Parameters\Interrupt Management\Affinity Policy"
+                if (Test-Path $Pol) { Remove-ItemProperty -Path $Pol -Name "DevicePolicy", "AssignmentSetOverride" -ErrorAction SilentlyContinue }
+            }
+        }
+    }
+
+    $ManagedNames = @("dwm","WUDFHost","audiodg","RtkAudUService64","svchost","fontdrvhost","NVDisplay.Container","0","FSViewer","SumatraPDF","notepad","AsusSystemAnalysis","AsusSystemDiagnosis")
+    if ($RegData.Routes) {
+        $R = $RegData.Routes | ConvertFrom-Json
+        $ManagedNames += $R.PSObject.Properties.Name
+    }
+    Get-Process | Where-Object { $_.ProcessName -in $ManagedNames } | ForEach-Object {
+        try {
+            if ($_.ProcessorAffinity -ne 16777215) { $_.ProcessorAffinity = 16777215 }
+            [ModernAffinity]::SetCpuSet($_.Handle, 0)
+            [ModernAffinity]::SetEcoQosAuto($_.Handle)
+            if ($_.ProcessName -in @("0","FSViewer","SumatraPDF","notepad","AsusSystemAnalysis","AsusSystemDiagnosis") -and $_.PriorityClass -eq "BelowNormal") { $_.PriorityClass = "Normal" }
+        } catch {}
+    }
+
+    if (Test-Path $RegRoot) { Remove-Item -Path $RegRoot -Recurse -Force }
+    foreach ($OldDir in @("C:\ProgramData\MediaPipeline", "C:\Program Files\Citadel")) { if (Test-Path $OldDir) { Remove-Item -Path $OldDir -Recurse -Force -ErrorAction SilentlyContinue } }
+    Restart-Service -Name "esrv_svc" -Force -ErrorAction SilentlyContinue
+    Write-Host "✅ Точечный откат v13.6.2 FINAL из эталонного бэкапа выполнен (чужие процессы не затронуты). Перезагрузите ПК для сброса IRQ." -ForegroundColor Green
+    return
+}
+$CpuInfo = Get-CimInstance Win32_Processor
+if ($CpuInfo.NumberOfLogicalProcessors -ne 24) {
+    throw "ПРЕРВАНО: Обнаружено $($CpuInfo.NumberOfLogicalProcessors) логических потоков вместо 24 (проверьте отключение Hyper-Threading в BIOS)!"
+}
+
+Set-CitadelSidAcl
+New-ItemProperty -Path $RegRoot -Name "Description" -Value "Citadel Cohesion v13.6.2 FINAL Zero-Resident Single-Source-of-Truth Native Topology Store (Admin/SYSTEM Write Only)" -PropertyType String -Force | Out-Null
+
+if (-not (Test-Path $BackupKey)) {
+    New-Item -Path $BackupKey -Force | Out-Null
+    $Scheme = ([regex]::Match((powercfg /getactivescheme), '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}')).Value
+    function Get-AcVal ($Sub, $Set) {
+        $Lines = powercfg /query $Scheme $Sub $Set | Select-String "0x[0-9a-fA-F]{8}"
+        if ($Lines -and $Lines.Count -ge 2 -and $Lines[-2].Line -match "0x([0-9a-fA-F]{8})") { return [Convert]::ToInt32($Matches[1], 16) }
+        return $null
+    }
+    $vAspm = Get-AcVal "SUB_PCIEXPRESS" "ASPM"; if ($null -ne $vAspm) { New-ItemProperty $BackupKey -Name "AC_ASPM" -Value $vAspm -PropertyType DWord -Force | Out-Null }
+    $vUsb  = Get-AcVal "2a737441-1930-4402-8d77-b2bebba308a3" "48e6b7a6-50f5-4782-a5d4-53bb8f07e226"; if ($null -ne $vUsb) { New-ItemProperty $BackupKey -Name "AC_USB" -Value $vUsb -PropertyType DWord -Force | Out-Null }
+    $vDisk = Get-AcVal "SUB_DISK" "DISKIDLE"; if ($null -ne $vDisk) { New-ItemProperty $BackupKey -Name "AC_DISK" -Value $vDisk -PropertyType DWord -Force | Out-Null }
+    $vNvme = Get-AcVal "0012ee47-9041-4b5d-9b77-535fba8b1442" "d639518a-e56d-4345-8af2-b9f32fb26109"; if ($null -ne $vNvme) { New-ItemProperty $BackupKey -Name "AC_NVME" -Value $vNvme -PropertyType DWord -Force | Out-Null }
+
+    $Fs = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -ErrorAction SilentlyContinue
+    if ($null -ne $Fs.NtfsMemoryUsage) { New-ItemProperty $BackupKey -Name "NtfsMemoryUsage" -Value $Fs.NtfsMemoryUsage -PropertyType DWord -Force | Out-Null }
+    if ($null -ne $Fs.NtfsDisableLastAccessUpdate) { New-ItemProperty $BackupKey -Name "LastAccess" -Value ($Fs.NtfsDisableLastAccessUpdate -band 3) -PropertyType DWord -Force | Out-Null }
+    if ($null -ne $Fs.NtfsDisable8dot3NameCreation) { New-ItemProperty $BackupKey -Name "Dot3" -Value $Fs.NtfsDisable8dot3NameCreation -PropertyType DWord -Force | Out-Null }
+
+    $AudLogEn = if ((Get-WinEvent -ListLog "Microsoft-Windows-Audio/Operational" -ErrorAction SilentlyContinue).IsEnabled) { 1 } else { 0 }
+    New-ItemProperty $BackupKey -Name "AudioLogWasEnabled" -Value $AudLogEn -PropertyType DWord -Force | Out-Null
+
+    $CurSmooth = (Get-ItemProperty "HKCU:\Control Panel\Desktop" -Name "FontSmoothing" -ErrorAction SilentlyContinue).FontSmoothing
+    if ($null -ne $CurSmooth) { New-ItemProperty $BackupKey -Name "FontSmoothing" -Value $CurSmooth -PropertyType String -Force | Out-Null }
+    $CurFont = (Get-ItemProperty "HKCU:\Control Panel\Desktop" -Name "FontSmoothingType" -ErrorAction SilentlyContinue).FontSmoothingType
+    if ($null -ne $CurFont) { New-ItemProperty $BackupKey -Name "FontSmoothingType" -Value $CurFont -PropertyType DWord -Force | Out-Null }
+    $CtBak = Get-ItemProperty "HKCU:\Software\Microsoft\Avalon.Graphics\DISPLAY1" -ErrorAction SilentlyContinue
+    if ($CtBak) {
+        New-ItemProperty $BackupKey -Name "HadAvalonDisplay1" -Value 1 -PropertyType DWord -Force | Out-Null
+        if ($null -ne $CtBak.ClearTypeLevel) { New-ItemProperty $BackupKey -Name "ClearTypeLevel" -Value $CtBak.ClearTypeLevel -PropertyType DWord -Force | Out-Null }
+        if ($null -ne $CtBak.EnhancedContrastLevel) { New-ItemProperty $BackupKey -Name "EnhancedContrastLevel" -Value $CtBak.EnhancedContrastLevel -PropertyType DWord -Force | Out-Null }
+    }
+    $CurResp = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" -Name "SystemResponsiveness" -ErrorAction SilentlyContinue).SystemResponsiveness
+    if ($null -ne $CurResp) { New-ItemProperty $BackupKey -Name "SystemResponsiveness" -Value $CurResp -PropertyType DWord -Force | Out-Null }
+    $MmBase = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks"
+    foreach ($Task in @("Games", "Playback", "Audio", "Pro Audio", "Distribution")) {
+        $TP = "$MmBase\$Task"
+        if (Test-Path $TP) {
+            $p = Get-ItemProperty $TP -ErrorAction SilentlyContinue
+            if ($null -ne $p.Priority) { New-ItemProperty $BackupKey -Name "MM_${Task}_Priority" -Value $p.Priority -PropertyType DWord -Force | Out-Null }
+            if ($null -ne $p.'GPU Priority') { New-ItemProperty $BackupKey -Name "MM_${Task}_GPUPriority" -Value $p.'GPU Priority' -PropertyType DWord -Force | Out-Null }
+            if ($null -ne $p.'Scheduling Category') { New-ItemProperty $BackupKey -Name "MM_${Task}_Category" -Value $p.'Scheduling Category' -PropertyType String -Force | Out-Null }
+        }
+    }
+}
+
+Write-Host "⚡ [1/5] Настройка непрерывности шин от сети AC, Grayscale AA, Intel DPST Off и MMCSS..." -ForegroundColor Cyan
+$NvmeApst = "HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\0012ee47-9041-4b5d-9b77-535fba8b1442\d639518a-e56d-4345-8af2-b9f32fb26109"
+if (Test-Path $NvmeApst) { New-ItemProperty -Path $NvmeApst -Name "Attributes" -Value 2 -PropertyType DWord -Force | Out-Null }
+powercfg /setacvalueindex SCHEME_CURRENT SUB_PCIEXPRESS ASPM 0
+powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0
+powercfg /setacvalueindex SCHEME_CURRENT SUB_DISK DISKIDLE 0
+powercfg /setacvalueindex SCHEME_CURRENT 0012ee47-9041-4b5d-9b77-535fba8b1442 d639518a-e56d-4345-8af2-b9f32fb26109 0
+powercfg /setactive SCHEME_CURRENT
+
+Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue | ForEach-Object {
+    if ((Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DriverDesc -like "*Wi-Fi 6E AX211*") {
+        New-ItemProperty -Path $_.PSPath -Name "MIMOPowerSaveMode" -Value 3 -PropertyType DWord -Force | Out-Null
+        New-ItemProperty -Path $_.PSPath -Name "ThroughputBoosterEnabled" -Value 0 -PropertyType DWord -Force | Out-Null
+    }
+}
+Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^\d{4}$' } | ForEach-Object {
+    if ((Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DriverDesc -like "*Intel*") {
+        New-ItemProperty -Path $_.PSPath -Name "FeatureTestControl" -Value 0x9250 -PropertyType DWord -Force | Out-Null
+    }
+}
+
+$CtPath = "HKCU:\Software\Microsoft\Avalon.Graphics\DISPLAY1"; if (-not (Test-Path $CtPath)) { New-Item -Path $CtPath -Force | Out-Null }
+New-ItemProperty -Path $CtPath -Name "ClearTypeLevel" -Value 0 -PropertyType DWord -Force | Out-Null
+New-ItemProperty -Path $CtPath -Name "EnhancedContrastLevel" -Value 0 -PropertyType DWord -Force | Out-Null
+New-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "FontSmoothing" -Value "2" -PropertyType String -Force | Out-Null
+New-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "FontSmoothingType" -Value 1 -PropertyType DWord -Force | Out-Null
+
+$GpuPrefs = "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences"; if (-not (Test-Path $GpuPrefs)) { New-Item -Path $GpuPrefs -Force | Out-Null }
+foreach ($B in @("C:\Program Files\Google\Chrome\Application\chrome.exe", "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "C:\Program Files\Mozilla Firefox\firefox.exe")) {
+    if (Test-Path $B) { New-ItemProperty -Path $GpuPrefs -Name $B -Value "GpuPreference=1;" -PropertyType String -Force | Out-Null }
+}
+$MmBase = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks"
+foreach ($Task in @("Games", "Playback", "Audio", "Pro Audio", "Distribution")) {
+    $TP = "$MmBase\$Task"
+    if (Test-Path $TP) {
+        New-ItemProperty $TP -Name "Priority" -Value 6 -PropertyType DWord -Force | Out-Null
+        if ($Task -in @("Games", "Playback")) { New-ItemProperty $TP -Name "GPU Priority" -Value 8 -PropertyType DWord -Force | Out-Null }
+        if ($Task -in @("Playback", "Audio", "Pro Audio", "Distribution")) { New-ItemProperty $TP -Name "Scheduling Category" -Value "High" -PropertyType String -Force | Out-Null }
+    }
+}
+New-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" -Name "SystemResponsiveness" -Value 10 -PropertyType DWord -Force | Out-Null
+fsutil behavior set memoryusage 1 | Out-Null
+fsutil behavior set disablelastaccess 3 | Out-Null
+fsutil behavior set disable8dot3 1 | Out-Null
+Write-Host "🖥️ [2/5] Прямая трасса вывода (MPO Off) и штатный IFEO (Idle + IoPriority=0) для 12 писцов и апдейтеров..." -ForegroundColor Cyan
+if (-not (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\Dwm")) { New-Item -Path "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Force | Out-Null }
+New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Name "OverlayTestMode" -Value 5 -PropertyType DWord -Force | Out-Null
+
+foreach ($Exe in $LowIoAgents) {
+    $P = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$Exe\PerfOptions"
+    if (-not (Test-Path $P)) { New-Item -Path $P -Force | Out-Null }
+    New-ItemProperty $P -Name "CpuPriorityClass" -Value 1 -PropertyType DWord -Force | Out-Null
+    New-ItemProperty $P -Name "IoPriority" -Value 0 -PropertyType DWord -Force | Out-Null
+}
+if (Test-Path "D:\0\0.exe") {
+    $Compat = "HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"; if (-not (Test-Path $Compat)) { New-Item -Path $Compat -Force | Out-Null }
+    New-ItemProperty $Compat -Name "D:\0\0.exe" -Value "~ HIGHDPIAWARE" -PropertyType String -Force | Out-Null
+}
+Restart-Service -Name "esrv_svc" -Force -ErrorAction SilentlyContinue
+
+Write-Host "🛡️ [3/5] Изоляция аппаратных шлюзов IRQ (Core 0 и Core 3 остаются чистыми)..." -ForegroundColor Cyan
+$IrqMap = @(
+    @{ Pat = "*VEN_10DE&DEV_28E0*"; Bytes = [byte[]]@(0x02); Label = "NVIDIA RTX 4060 (Core 1)" },
+    @{ Pat = "*VEN_8086&DEV_A788*"; Bytes = [byte[]]@(0x06); Label = "Intel UHD Graphics (Core 1+2)" },
+    @{ Pat = "*VEN_8086&DEV_7A70*"; Bytes = [byte[]]@(0x10); Label = "Intel Wi-Fi 6E AX211 (Core 4)" },
+    @{ Pat = "*VEN_10EC&DEV_8168*"; Bytes = [byte[]]@(0x10); Label = "Realtek Ethernet (Core 4)" },
+    @{ Pat = "*VEN_144D&DEV_A80C*"; Bytes = [byte[]]@(0x20); Label = "Samsung NVMe MSI-X (Core 5)" },
+    @{ Pat = "*VEN_8086&DEV_7A60*"; Bytes = [byte[]]@(0x40); Label = "Intel USB 3.20 xHCI (Core 6)" },
+    @{ Pat = "*VEN_8086&DEV_7A50*"; Bytes = [byte[]]@(0x80); Label = "Intel Smart Sound DSP (Core 7)" },
+    @{ Pat = "*VEN_10DE&DEV_22BE*"; Bytes = [byte[]]@(0x80); Label = "NVIDIA HDMI Audio (Core 7)" }
+)
+$NeedReboot = $false
+foreach ($Bus in @("HKLM:\SYSTEM\CurrentControlSet\Enum\PCI", "HKLM:\SYSTEM\CurrentControlSet\Enum\HDAUDIO")) {
+    Get-ChildItem $Bus -ErrorAction SilentlyContinue | ForEach-Object {
+        $Dev = $_
+        foreach ($Item in $IrqMap) {
+            if ($Dev.Name -like $Item.Pat -or ($Bus -like "*HDAUDIO" -and $Dev.Name -like "*VEN_10DE*" -and $Item.Pat -eq "*VEN_10DE&DEV_22BE*")) {
+                Get-ChildItem $Dev.PSPath -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -ne "Device Parameters" -and (Test-Path (Join-Path $_.PSPath "Device Parameters")) } | ForEach-Object {
+                    $Pol = Join-Path $_.PSPath "Device Parameters\Interrupt Management\Affinity Policy"
+                    $Cur = (Get-ItemProperty $Pol -Name "AssignmentSetOverride" -ErrorAction SilentlyContinue).AssignmentSetOverride
+                    if (-not $Cur -or ($Cur[0] -ne $Item.Bytes[0])) {
+                        if (-not (Test-Path $Pol)) { New-Item -Path $Pol -Force | Out-Null }
+                        New-ItemProperty -Path $Pol -Name "DevicePolicy" -Value 4 -PropertyType DWord -Force | Out-Null
+                        New-ItemProperty -Path $Pol -Name "AssignmentSetOverride" -Value $Item.Bytes -PropertyType Binary -Force | Out-Null
+                        Write-Host ("   -> Закреплено: {0} -> 0x{1:X2}" -f $Item.Label, $Item.Bytes[0]) -ForegroundColor Yellow
+                        $NeedReboot = $true
+                    }
+                }
+            }
+        }
+    }
+}
+Write-Host "🧠 [4/5] Запись Единого Источника Истины (Routes) и O(1) логики в HKLM:\SOFTWARE\Citadel..." -ForegroundColor Cyan
+foreach ($OldTask in @("MediaPipeline_CitadelWatch", "MediaPipeline_AudioWatch", "MediaPipeline_CitadelGuard", "MediaPipeline_InstantPulse", "MediaPipeline_BootCascade", "MediaPipeline_ColorOptics_Pin", "MediaPipeline_DualOpticsHook", "MediaPipeline_AudioTracePin")) {
+    Stop-ScheduledTask -TaskName $OldTask -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $OldTask -Confirm:$false -ErrorAction SilentlyContinue
+}
+Remove-ItemProperty -Path $RegRoot -Name "Watch" -ErrorAction SilentlyContinue
+Get-Process -Name "CitadelGuard" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+foreach ($OldDir in @("C:\ProgramData\MediaPipeline", "C:\Program Files\Citadel")) { if (Test-Path $OldDir) { Remove-Item -Path $OldDir -Recurse -Force -ErrorAction SilentlyContinue } }
+
+$Routes = @{}
+function Add-Route ($Names, $Mask, $Eco, $Group, $Cold = $false, $Dyn = $false) {
+    foreach ($n in $Names) { $Routes[$n] = @{ Mask = $Mask; Eco = $Eco; Group = $Group; Cold = $Cold; Dyn = $Dyn } }
+}
+Add-Route @("igfxCUIService","IntelCpHDCPSvc","IntelCpHeciSvc","OneApp.IGCC.WinService","ASUSSmartDisplayControl") 3072 0 "E1_Right"
+Add-Route @("DAX3API","IntelAudioService") 49152 0 "E2_Right"
+Add-Route @("TextInputHost","AsusHotkey","AsusPTPService","ShellHost") 196608 0 "E3_Left"
+Add-Route @("ctfmon") 196608 0 "E3_Left" $false $true
+Add-Route @("explorer","sihost","ApplicationFrameHost","SearchHost","SecurityHealthSystray","StartMenuExperienceHost") 786432 0 "E3_Right"
+Add-Route @("RuntimeBroker","ShellExperienceHost") 786432 0 "E3_Right" $false $true
+Add-Route @("steam","steamwebhelper","EpicGamesLauncher","GalaxyClient") 786432 -1 "E3_Right"
+Add-Route @("igfxEM","AsusOSD") 986880 0 "Bridge"
+Add-Route @("PresentMonService") 1048576 -1 "E4_L20"
+Add-Route @("SurSvc","collector_service","WmiPrvSE","unsecapp","WmiApSrv","ipf_helper","ipfsvc","IntelSoftwareAssetManagerService","telemetry_agent") 2097152 -1 "E4_L21"
+Add-Route @("SearchIndexer","OneDrive","OneDrive.Sync.Service","RstMwService") 4194304 -1 "E4_L22"
+Add-Route @("LockApp","ThunderboltService","WMIRegistrationService","jhi_service","Intel_PIE_Service","ArmouryCrateControlInterface","ArmouryCrateKeyControl","AsusAppService","AsusCertService","AsusLinkNear","AsusLinkRemote","AsusOptimization","AsusOptimizationStartupTask","AsusSoftwareManager","AsusSwitch","msedgewebview2","WidgetService","Widgets","WidgetBoard","MicrosoftStartFeedProvider","CrossDeviceResume") 8388608 -1 "E4_L23"
+Add-Route @("DataExchangeHost","backgroundTaskHost","SearchProtocolHost","SearchFilterHost","FileCoAuth") 8388608 -1 "E4_L23" $false $true
+Add-Route @("0","FSViewer","SumatraPDF","notepad","AsusSystemAnalysis","AsusSystemDiagnosis") 0 1 "Cold" $true $false
+
+$DllBytes   = Get-CompiledDllBytes
+$RoutesJson = $Routes | ConvertTo-Json -Depth 5 -Compress
+
+$FastScript = @'
+$Me = Get-Process -Id $PID; $Me.PriorityClass = "Idle"; $Me.ProcessorAffinity = 8388608
+$Reg = Get-ItemProperty "HKLM:\SOFTWARE\Citadel"
+if (-not ("ModernAffinity" -as [type])) { [System.Reflection.Assembly]::Load($Reg.DllBytes) | Out-Null }
+[ModernAffinity]::EnsureRoute($Me.Handle, 8388608, 1)
+
+$RouteMap = @{}
+($Reg.Routes | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $RouteMap[$_.Name] = $_.Value }
+
+$AllProcs = Get-Process
+foreach ($p in $AllProcs) {
+    $name = $p.ProcessName
+    try {
+        if ($name -eq "ctfmon" -and $p.SessionId -eq 0) { continue }
+        if ($name -eq "dwm") { if ($p.ProcessorAffinity -ne 16777215) { $p.ProcessorAffinity = 16777215 }; [ModernAffinity]::EnsureRoute($p.Handle, 774, -1); continue }
+        if ($name -eq "audiodg") { if ($p.ProcessorAffinity -ne 16777215) { $p.ProcessorAffinity = 16777215 }; [ModernAffinity]::EnsureRoute($p.Handle, 12416, 0); continue }
+        if ($name -eq "fontdrvhost") { if ($p.ProcessorAffinity -ne 16777215) { $p.ProcessorAffinity = 16777215 }; [ModernAffinity]::EnsureRoute($p.Handle, 986886, -1); continue }
+        if ($name -eq "WUDFHost") {
+            if ($p.ProcessorAffinity -ne 16777215) { $p.ProcessorAffinity = 16777215 }
+            if ($p.BasePriority -ge 13) { [ModernAffinity]::EnsureRoute($p.Handle, 3072, 0) } else { [ModernAffinity]::EnsureRoute($p.Handle, 1048576, -1) }
+            continue
+        }
+        $rule = $RouteMap[$name]
+        if ($null -ne $rule) {
+            if ($rule.Cold) {
+                if ($p.ProcessorAffinity -ne 8388608) { $p.ProcessorAffinity = 8388608 }
+                if ($p.PriorityClass -ne "BelowNormal") { $p.PriorityClass = "BelowNormal" }
+                [ModernAffinity]::EnsureRoute($p.Handle, 0, 1)
+            } else {
+                if ($p.ProcessorAffinity -ne 16777215) { $p.ProcessorAffinity = 16777215 }
+                [ModernAffinity]::EnsureRoute($p.Handle, [uint64]$rule.Mask, [int]$rule.Eco)
+            }
+        }
+    } catch {}
+}
+
+Get-CimInstance Win32_Process -Filter "Name='RtkAudUService64.exe' OR Name='NVDisplay.Container.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+    $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+    if ($p) {
+        try {
+            if ($p.ProcessorAffinity -ne 16777215) { $p.ProcessorAffinity = 16777215 }
+            if ($_.Name -eq "RtkAudUService64.exe") {
+                if ($_.CommandLine -like "*-background*") { [ModernAffinity]::EnsureRoute($p.Handle, 1044480, 0) } else { [ModernAffinity]::EnsureRoute($p.Handle, 49152, 0) }
+            } else {
+                if ($_.CommandLine -like "*Session*") { [ModernAffinity]::EnsureRoute($p.Handle, 986880, 0) } else { [ModernAffinity]::EnsureRoute($p.Handle, 1048576, -1) }
+            }
+        } catch {}
+    }
+}
+Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -in @("DPS","InventorySvc","camsvc","whesvc","Winmgmt","netprofm") -and $_.State -eq "Running" } | ForEach-Object {
+    $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+    if ($p) { try { if ($p.ProcessorAffinity -ne 16777215) { $p.ProcessorAffinity = 16777215 }; [ModernAffinity]::EnsureRoute($p.Handle, 49152, 0) } catch {} }
+}
+'@
+$CascadeScript = @'
+$Fn = [scriptblock]::Create((Get-ItemProperty "HKLM:\SOFTWARE\Citadel").Fast)
+foreach ($Step in @(5, 25, 55, 95)) {
+    Start-Sleep -Seconds $Step
+    & $Fn
+}
+'@
+
+$SelfHealScript = @'
+Start-Sleep -Seconds 2
+& ([scriptblock]::Create((Get-ItemProperty "HKLM:\SOFTWARE\Citadel").Fast))
+'@
+
+# Чисто событийный аудио-хук (выгружается в 0 МБ RAM сразу после отработки)
+$AudioScript = @'
+$Me = Get-Process -Id $PID; $Me.PriorityClass = "Idle"; $Me.ProcessorAffinity = 8388608
+$Reg = Get-ItemProperty "HKLM:\SOFTWARE\Citadel"
+if (-not ("ModernAffinity" -as [type])) { [System.Reflection.Assembly]::Load($Reg.DllBytes) | Out-Null }
+[ModernAffinity]::EnsureRoute($Me.Handle, 8388608, 1)
+Start-Sleep -Milliseconds 150
+Get-Process -Name "audiodg" -ErrorAction SilentlyContinue | ForEach-Object { try { if ($_.ProcessorAffinity -ne 16777215) { $_.ProcessorAffinity = 16777215 }; [ModernAffinity]::EnsureRoute($_.Handle, 12416, 0) } catch {} }
+'@
+
+New-ItemProperty -Path $RegRoot -Name "DllBytes" -Value $DllBytes       -PropertyType Binary -Force | Out-Null
+New-ItemProperty -Path $RegRoot -Name "Routes"   -Value $RoutesJson     -PropertyType String -Force | Out-Null
+New-ItemProperty -Path $RegRoot -Name "Fast"     -Value $FastScript     -PropertyType String -Force | Out-Null
+New-ItemProperty -Path $RegRoot -Name "Cascade"  -Value $CascadeScript  -PropertyType String -Force | Out-Null
+New-ItemProperty -Path $RegRoot -Name "SelfHeal" -Value $SelfHealScript -PropertyType String -Force | Out-Null
+New-ItemProperty -Path $RegRoot -Name "Audio"    -Value $AudioScript    -PropertyType String -Force | Out-Null
+
+Write-Host "⏱️ [5/5] Регистрация чисто событийных задач v13.6.2 FINAL (0 МБ RAM в покое)..." -ForegroundColor Cyan
+auditpol /set /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}" /success:disable | Out-Null
+wevtutil sl "Microsoft-Windows-Audio/Operational" /e:true | Out-Null
+
+$CIMTrigger = Get-CimClass -ClassName MSFT_TaskEventTrigger -Namespace Root/Microsoft/Windows/TaskScheduler
+function New-EventTrigger ($XmlQuery) {
+    $t = New-CimInstance -CimClass $CIMTrigger -ClientOnly
+    $t.Subscription = $XmlQuery
+    $t.Enabled = $true
+    return $t
+}
+
+$TrigLog  = New-ScheduledTaskTrigger -AtLogOn
+$TrigWake = New-EventTrigger "<QueryList><Query Id='0' Path='System'><Select Path='System'>*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=507]]</Select><Select Path='System'>*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]</Select></Query></QueryList>"
+
+$ActMain = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((Get-ItemProperty 'HKLM:\SOFTWARE\Citadel').Cascade))`""
+$SetMain = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 8) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName "MediaPipeline_DwmAudio_Pin" -Action $ActMain -Trigger @($TrigLog, $TrigWake) -Settings $SetMain -User "SYSTEM" -RunLevel Highest -Force | Out-Null
+
+$TrigAud = New-EventTrigger "<QueryList><Query Id='0' Path='Microsoft-Windows-Audio/Operational'><Select Path='Microsoft-Windows-Audio/Operational'>*[System[(EventID=65 or EventID=101 or EventID=102)]]</Select></Query></QueryList>"
+$ActAud  = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((Get-ItemProperty 'HKLM:\SOFTWARE\Citadel').Audio))`""
+$SetAud  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Seconds 15)
+Register-ScheduledTask -TaskName "MediaPipeline_AudioEvent_Pin" -Action $ActAud -Trigger @($TrigAud, $TrigLog) -Settings $SetAud -User "SYSTEM" -RunLevel Highest -Force | Out-Null
+
+$TargetServices = @("DPS","InventorySvc","camsvc","whesvc","Winmgmt","netprofm","Audiosrv","AudioEndpointBuilder","WudfSvc","NVDisplay.ContainerLocalSystem","RtkAudioUniversalService","IntelAudioService","DolbyDAXAPI","igfxCUIService","IntelCpHDCPSvc","IntelCpHeciSvc","OneApp.IGCC.WinService","ASUSSmartDisplayControl")
+$SvcFilters = @()
+Get-Service -Name $TargetServices -ErrorAction SilentlyContinue | ForEach-Object { $escaped = $_.DisplayName.Replace("'", "&apos;"); $SvcFilters += "Data[@Name='param1']='$escaped'" }
+$SvcXPath = $SvcFilters -join " or "
+$TrigScm  = New-EventTrigger "<QueryList><Query Id='0' Path='System'><Select Path='System'>*[System[Provider[@Name='Service Control Manager'] and (EventID=7036)] and EventData[$SvcXPath]]</Select></Query></QueryList>"
+$TrigDisp = New-EventTrigger "<QueryList><Query Id='0' Path='System'><Select Path='System'>*[System[Provider[@Name='Microsoft-Windows-Display' or @Name='Display' or @Name='nvlddmkm'] and (EventID=4101 or EventID=1 or EventID=2)]]</Select></Query></QueryList>"
+
+$ActHeal = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((Get-ItemProperty 'HKLM:\SOFTWARE\Citadel').SelfHeal))`""
+$SetHeal = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Seconds 25)
+Register-ScheduledTask -TaskName "MediaPipeline_SelfHeal_Pin" -Action $ActHeal -Trigger @($TrigWake, $TrigScm, $TrigDisp) -Settings $SetHeal -User "SYSTEM" -RunLevel Highest -Force | Out-Null
+
+& ([scriptblock]::Create((Get-ItemProperty $RegRoot).Fast))
+Start-ScheduledTask -TaskName "MediaPipeline_DwmAudio_Pin"
+Start-ScheduledTask -TaskName "MediaPipeline_AudioEvent_Pin"
+
+Write-Host "🏁 Citadel Cohesion v13.6.2 FINAL (Zero-File + Zero-RAM 0 МБ + 12 IFEO + Hard Cold Diagnostics) применён! $(if ($NeedReboot) { 'ВНИМАНИЕ: Закреплены новые ветки IRQ — требуется перезагрузка ПК.' } else { 'Все шлюзы IRQ актуальны.' })" -ForegroundColor Green

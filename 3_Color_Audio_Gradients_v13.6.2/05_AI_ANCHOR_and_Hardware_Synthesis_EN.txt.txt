@@ -1,0 +1,80 @@
+# ==============================================================================
+# ⚓ UNIFIED PROJECT CONTEXT ANCHOR: COLOR, AUDIO & GRADIENTS / CITADEL (v13.6.2 FINAL)
+# Purpose: Provide an AI assistant with the complete silicon topology, kernel invariants,
+#          30-item stop-list, and 5-step synthesis algorithm for any PC platform.
+# ==============================================================================
+
+[1. REFERENCE PLATFORM & SILICON TOPOLOGY]
+- Platform: ASUS ROG Strix (Intel Core i9-14900HX: 8 P-Cores Core 0..7 [2 MB L2 each] + 16 E-Cores Core 8..23 [4 physical modules E1..E4 of 4 cores each, 4 MB L2 per module], shared L3 = 36 MB [24 slices on Ring Bus], NUMA = 1).
+- BIOS Invariant: Hyper-Threading DISABLED (strictly 24 physical/logical threads 0xFFFFFF).
+- Graphics & Panel: Hybrid / Optimus (Intel UHD Graphics + NVIDIA RTX 4060 Laptop GPU), Sharp SHP1590 panel (2560x1600 @ 240 Hz, 8-bit + FRC, 4.16 ms subframe period, Display P3).
+- Audio, Network & Storage: Intel Smart Sound DSP + Realtek ALC294 (32-bit/48 kHz + Audio Offload) + Dolby DAX3, Intel Wi-Fi 6E AX211, Realtek GbE, Samsung 990 PRO NVMe (MSI-X, BypassIO).
+
+[2. HARDWARE INTERRUPT GATEWAY MAP (MSI / MSI-X AFFINITY POLICY — DEVICEPOLICY = 4)]
+- Core 0 (0x00): Clean scheduler / primary game thread (0 external IRQs, adjacent to IMC).
+- Core 1 (0x02): NVIDIA GeForce RTX 4060 (VEN_10DE&DEV_28E0).
+- Core 1+2 (0x06): Intel UHD Graphics (VEN_8086&DEV_A788).
+- Core 3 (0x00): Clean render / Silence Guard Core "Breakwater" (0 external IRQs).
+- Core 4 (0x10): Intel Wi-Fi 6E AX211 (VEN_8086&DEV_7A70) + Realtek Ethernet (VEN_10EC&DEV_8168).
+- Core 5 (0x20): Samsung NVMe MSI-X (VEN_144D&DEV_A80C).
+- Core 6 (0x40): Intel USB 3.20 xHCI (VEN_8086&DEV_7A60 — exclusive, never co-located with input bridges!).
+- Core 7 (0x80): Intel Smart Sound DSP (VEN_8086&DEV_7A50) + optional NVIDIA HDMI Audio (VEN_10DE&DEV_22BE).
+- Hardware Errata:
+  1) After a clean GPU/Audio driver update, Windows creates a new device instance key with STOCK IRQ policy—re-run Master and reboot.
+  2) On MSHybrid laptops, NVIDIA HDMI Audio (HDAUDIO\FUNC_01&VEN_10DE&DEV_22BE) exists in the registry only when an external monitor is physically connected via HDMI/USB-C; its absence on battery/laptop screen is normal.
+  3) In powercfg /query, discrete settings (PCIe ASPM) list possible indices before current AC, whereas numeric ranges (NVMe APST) output only current AC and DC values.
+
+[3. PROCESS ROUTING TABLE (HKLM:\SOFTWARE\Citadel\Routes -Depth 5)]
+- Role 1 — Executors & Gateways (Soft CPU Sets = "home address" preserving scheduler freedom + EcoQoS = Off for system paths):
+  * E1_Left (774: Core 1,2,8,9, Eco=Auto): dwm.exe.
+  * E1_Right (3072: Core 10,11, Eco=Off): WUDFHost (BasePriority >= 13), igfxCUIService, IntelCpHDCPSvc, IntelCpHeciSvc, OneApp.IGCC.WinService, ASUSSmartDisplayControl.
+  * E2_Left (12416: Core 7,12,13, Eco=Off): audiodg.exe (never apply Hard Affinity!).
+  * E2_Right (49152: Core 14,15, Eco=Off): DAX3API, IntelAudioService, RtkAudUService64 (active) + 6 shielded services (DPS, InventorySvc, camsvc, whesvc, Winmgmt, netprofm).
+  * E3_Left (196608: Core 16,17, excluding Core 6, Eco=Off): TextInputHost, AsusHotkey, AsusPTPService, ShellHost + dynamic ctfmon (strictly SessionId > 0).
+  * E3_Right (786432: Core 18,19): shell (explorer, sihost, ApplicationFrameHost, SearchHost, SecurityHealthSystray, StartMenuExperienceHost + dynamic RuntimeBroker, ShellExperienceHost with Eco=Off); launchers (steam, steamwebhelper, EpicGamesLauncher, GalaxyClient with Eco=Auto).
+  * Bridges (5 session gateways): fontdrvhost (986886, Eco=Auto); igfxEM, AsusOSD, NVDisplay.Container *Session* (986880, Eco=Off); RtkAudUService64 *-background* (1044480, Eco=Off).
+  * Browsers (Chrome, Edge, Firefox) & 3D Games: strictly CpuSet = 0 (all 24 threads, protecting Mojo IPC and Thread Director), browsers set to GpuPreference = 1 (iGPU).
+- Role 2A — Heavy Vendor Diagnostics & Utilities (Hard-locked on Core 23 — Hard Affinity = 8388608, BelowNormal, CpuSet = 0, Cold = true, no IFEO):
+  * AsusSystemAnalysis, AsusSystemDiagnosis, 0, FSViewer, SumatraPDF, notepad.
+- Role 2B — Resident Dampers / Switches (Soft CPU Sets in E4_L20..L23, Eco = Auto):
+  * Core 20 (1048576): PresentMonService, WUDFHost (standard), NVDisplay.Container (main).
+  * Core 21 (2097152): SurSvc, collector_service, WmiPrvSE, unsecapp, WmiApSrv, ipf_helper, ipfsvc, IntelSoftwareAssetManagerService, telemetry_agent.
+  * Core 22 (4194304): SearchIndexer, OneDrive, OneDrive.Sync.Service, RstMwService.
+  * Core 23 (8388608): LockApp, ThunderboltService, WMIRegistrationService, jhi_service, Intel_PIE_Service, ArmouryCrate*, AsusAppService, AsusCertService, AsusLink*, AsusOptimization*, AsusSoftwareManager, AsusSwitch, msedgewebview2, Widget* + dynamic DataExchangeHost, backgroundTaskHost, SearchProtocolHost, SearchFilterHost, FileCoAuth.
+- Role 2C — Sleeping External Updaters & Periodic Loggers (Native IFEO CpuPriorityClass = 1 [Idle], IoPriority = 0 without core masks and without changing PagePriority — 12 agents):
+  * esrv_svc.exe, esrv.exe, AsusSoftwareManagerAgent.exe, telemetry_agent.exe, OneDrive.exe, OneDrive.Sync.Service.exe, msedgewebview2.exe, AsusUpdateChecker.exe, MicrosoftEdgeUpdate.exe, OneDriveStandaloneUpdater.exe, updater.exe, platform_experience_helper.exe.
+- Role 3 — Keepers & Feedback Loops (Complete inviolability: CpuSet = 0 / Auto, no IFEO):
+  * StateRepository, CryptSvc, WlanSvc, StorSvc, nsi, Dnscache, CompatTelRunner, ipf_uf, esrv_svc (active process), mfpmp (PPL), bthserv, BthAvctpSvc (shared svchost).
+
+[4. OPTICAL PIPELINE, AC BUSES & STORAGE I/O]
+- DWM & Display: OverlayTestMode = 5 (MPO Off); Intel FeatureTestControl = 0x9250 (DPST Off); native Display P3 without software Windows ACM (AutoColorManagementEnabled = 0 for 8-bit + FRC); Grayscale AA (ClearTypeLevel = 0, EnhancedContrastLevel = 0, FontSmoothing = "2", FontSmoothingType = 1).
+- AC Power Bus Continuity: PCIe ASPM = 0, USB Selective Suspend = 0, Disk Idle = 0, NVMe APST = 0 (GUID d639518a); Wi-Fi 6E AX211 (MIMOPowerSaveMode = 3, ThroughputBoosterEnabled = 0).
+- MMCSS & NTFS: Games, Playback, Audio, Pro Audio, Distribution -> Priority = 6, Scheduling Category = High, SystemResponsiveness = 10; HAGS = 2 (stock), Win32PrioritySeparation = 2 (stock), NtfsMemoryUsage = 1 (stock), disablelastaccess = 3, disable8dot3 = 1.
+- Standalone NTFS Modules (Extras for any PC, including dual-core): HotZones_NoIndex_ACL (targeted indexing barriers & explicit ACEs), DiskCompact_MFT (MFT compaction, $UsnJrnl rebuild, and ReTrim).
+
+[5. HARD EXECUTION INVARIANTS & STOP-LIST (v13.6.2 FINAL)]
+- Invariant 1 (ZERO RESIDENT FOOTPRINT = 0 MB RAM at idle): Any permanently resident PowerShell / C# / watcher process in RAM is prohibited (even at 0% CPU with WaitForExit)—holding ~80 MB RAM and .NET GC wakeups blurs micro-details. Only 3 event-driven tasks (Priority 7, PT10M limit): MediaPipeline_DwmAudio_Pin (delayed service convergence cascade up to ~100s), MediaPipeline_AudioEvent_Pin (Audio/Operational 65/101/102 + 150 ms, IgnoreNew), MediaPipeline_SelfHeal_Pin (507/1, SCM 7036, Display 4101 + 2s).
+- Invariant 2 (ZERO KERNEL TRACE): Audit Process Creation (4688) and Win32_ProcessStartTrace subscriptions are forbidden (triggers NT Kernel Logger in WmiPrvSE and overloads Ring Bus).
+- Invariant 3 (ZERO DISK ARTIFACTS + VERIFIED SID ACL + EXACT BACKUP): No .ps1/.dll files in C:\ProgramData. Precompiled ModernAffinity.dll (REG_BINARY), Routes (-Depth 5), and scripts reside in HKLM:\SOFTWARE\Citadel (secured via SID S-1-5-18, S-1-5-32-544, S-1-5-32-545 + Get-Acl verification; stock settings saved in Backup).
+- Invariant 4 (SCHEDULER FREEDOM / PLANNED FREEDOM): Temporary thread migration on a soft CPU Set during peak load is not an error; in client Windows 11, IFEO PerfOptions enforces only CpuPriorityClass and IoPriority (ignoring CpuAffinityMask).
+- STOP-LIST (VERIFIED & REJECTED — DO NOT SUGGEST):
+  * Hard Affinity masks on audiodg/dwm/games/browsers (breaks Mojo IPC and constricts audio stage);
+  * Moving system svchost (DPS, InventorySvc, camsvc, whesvc) to E4 with EcoQoS (stretches ALPC calls and muddies color);
+  * Restricting the 6 Keepers (StateRepository, CryptSvc, WlanSvc, StorSvc, nsi, Dnscache) or feedback nodes (ipf_uf, esrv_svc, CompatTelRunner, mfpmp, Bluetooth svchost);
+  * Hard-pinning periodic agents (esrv, AsusSoftwareManagerAgent) to far Core 23 or adding a 300s pass (pushes sensor polling across Ring Bus past DWM);
+  * Co-locating input bridges and USB IRQ on Core 6 (use E3_Left = 196608 on Core 16-17);
+  * Altering Win32PrioritySeparation (36/38), HAGS=0, DisablePagingExecutive=1, NtfsMemoryUsage=2, PagePriority, Pagefile=0, BYOVD/unsigned drivers, simultaneous LatencyMon+WPA, CoalescingTimerInterval=32, IgnoreTimerResolution, CPMINCORES=100, ParkControl, ISLC, Edge StartupBoost=0.
+
+[6. SYNTHESIS ALGORITHM FOR OTHER HARDWARE (AI INSTRUCTIONS)]
+1. TOPOLOGY DISCOVERY: Provide a single read-only PowerShell diagnostic command to capture CPU model, physical/logical core counts (HT/SMT state), L2 cache cluster boundaries, PCI/HDAUDIO controllers, active processes, delayed services, vendor scheduled tasks, and Run startup entries.
+2. ROLE CLASSIFICATION & MASK CALCULATION:
+   - Executors & Gateways -> soft CPU Sets (E1-E3) + EcoQoS = Off (never apply Hard Affinity to audiodg).
+   - Heavy vendor diagnostics -> hard lock on outermost E-Core (Hard Affinity, Cold = true) without storage throttling.
+   - Other resident dampers -> soft CPU Sets on far E-Cores (E4, Eco = Auto).
+   - Sleeping external updaters & periodic loggers -> native IFEO (Idle + IoPriority = 0) without core masks or PagePriority changes.
+   - Keepers & power/turbo sensors -> strictly CpuSet = 0 / Auto, no IFEO.
+   - If HT/SMT is enabled, always pair both logical threads of each physical P-Core (P0 = 0x03, P1 = 0x0C); group E-Cores (and LP-E cores on Core Ultra) strictly along physical L2 cache cluster boundaries.
+   - On homogeneous CPUs without E-Cores (6-8 cores): a central core acts as the Breakwater between graphics IRQ and peripherals, while the outermost physical core/thread pair acts as far E4; on dual-core PCs, apply only AC bus continuity, MPO Off, Grayscale AA, IFEO IoPriority=0, and NTFS Extras modules.
+3. IRQ ROUTING BY DEVICE CLASS: Keep P0 and P3 at 0x00 (IRQ-free); separate dGPU, iGPU, Network, NVMe, USB xHCI, and Audio onto distinct P-Cores.
+4. KERNEL INVARIANTS: Zero Resident Footprint (0 MB RAM), Zero Kernel Trace, Zero Disk Artifacts, Single Source of Truth (Routes -Depth 5), Verified SID ACL, Exact Full Backup, and -WhatIf dry run support.
+5. VALIDATION: One-shot (10-30s) locale-independent PDH IRQ/DPC check (PdhAddEnglishCounter) and frame-pacing verification without resident agents.

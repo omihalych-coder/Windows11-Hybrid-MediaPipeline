@@ -1,0 +1,79 @@
+# ==============================================================================
+# ⚓ ЕДИНЫЙ ЯКОРЬ КОНТЕКСТА ПРОЕКТА: ЦВЕТ, ЗВУК И ГРАДИЕНТЫ / CITADEL (v13.6.2 FINAL)
+# Назначение: Передать ИИ-ассистенту полную топологию, инварианты ядра, стоп-лист
+#             и 5-шаговый алгоритм синтеза под любую платформу без потерь.
+# ==============================================================================
+
+[1. ЭТАЛОННАЯ ПЛАТФОРМА И ТОПОЛОГИЯ КРЕМНИЯ]
+- Платформа: ASUS ROG Strix (Intel Core i9-14900HX: 8 P-Cores Core 0..7 [по 2 МБ L2] + 16 E-Cores Core 8..23 [4 модуля E1..E4 по 4 ядра, по 4 МБ L2 на модуль], общий L3 = 36 МБ [24 слайса на Ring Bus], NUMA = 1).
+- BIOS-инвариант: Hyper-Threading ОТКЛЮЧЁН (строго 24 физических/логических потока 0xFFFFFF).
+- Графика и дисплей: Hybrid / Optimus (Intel UHD Graphics + NVIDIA RTX 4060 Laptop GPU), матрица Sharp SHP1590 (2560x1600 @ 240 Гц, 8-bit + FRC, период субкадра 4.16 мс, Display P3).
+- Звук, сеть и накопители: Intel Smart Sound DSP + Realtek ALC294 (32-bit/48 kHz + Audio Offload) + Dolby DAX3, Intel Wi-Fi 6E AX211, Realtek GbE, Samsung 990 PRO NVMe (MSI-X, BypassIO).
+
+[2. КАРТА АППАРАТНЫХ ШЛЮЗОВ IRQ (MSI / MSI-X AFFINITY POLICY — DEVICEPOLICY = 4)]
+- Core 0 (0x00): Чистый планировщик / игровой главный поток (0 внешних IRQ, у IMC).
+- Core 1 (0x02): NVIDIA GeForce RTX 4060 (VEN_10DE&DEV_28E0).
+- Core 1+2 (0x06): Intel UHD Graphics (VEN_8086&DEV_A788).
+- Core 3 (0x00): Чистый рендер / Silence Guard Core «Волнорез» (0 внешних IRQ).
+- Core 4 (0x10): Intel Wi-Fi 6E AX211 (VEN_8086&DEV_7A70) + Realtek Ethernet (VEN_10EC&DEV_8168).
+- Core 5 (0x20): Samsung NVMe MSI-X (VEN_144D&DEV_A80C).
+- Core 6 (0x40): Intel USB 3.20 xHCI (VEN_8086&DEV_7A60 — монопольно, без сожительства с мостами ввода!).
+- Core 7 (0x80): Intel Smart Sound DSP (VEN_8086&DEV_7A50) + опциональный NVIDIA HDMI Audio (VEN_10DE&DEV_22BE).
+- Аппаратные Errata:
+  1) После обновления драйвера GPU/Audio ветка экземпляра пересоздаётся в реестре со статусом STOCK — требуется повторный запуск Master и перезагрузка ПК.
+  2) На ноутбуках MSHybrid устройство NVIDIA HDMI Audio (HDAUDIO\FUNC_01&VEN_10DE&DEV_22BE) присутствует в реестре только при физически подключённом внешнем мониторе (HDMI/USB-C); его отсутствие без кабеля — норма.
+  3) В powercfg /query дискретные настройки (PCIe ASPM) выводят список индексов перед текущим AC, тогда как числовые диапазоны (NVMe APST) выводят только текущие AC и DC.
+
+[3. ПЯТИКЛАССОВАЯ МАРШРУТИЗАЦИЯ ПРОЦЕССОВ (HKLM:\SOFTWARE\Citadel\Routes -Depth 5)]
+- Класс 1 — Исполнители (Мягкие CPU Sets = «домашний адрес» с сохранением свободы планировщика + EcoQoS = Off для системного тракта):
+  * E1_Left (774: Core 1,2,8,9, Eco=Auto): dwm.exe.
+  * E1_Right (3072: Core 10,11, Eco=Off): WUDFHost (BasePriority >= 13), igfxCUIService, IntelCpHDCPSvc, IntelCpHeciSvc, OneApp.IGCC.WinService, ASUSSmartDisplayControl.
+  * E2_Left (12416: Core 7,12,13, Eco=Off): audiodg.exe (никогда не ставить жёсткую маску Hard Affinity!).
+  * E2_Right (49152: Core 14,15, Eco=Off): DAX3API, IntelAudioService, RtkAudUService64 (активный) + 6 экранированных служб (DPS, InventorySvc, camsvc, whesvc, Winmgmt, netprofm).
+  * E3_Left (196608: Core 16,17, без Core 6, Eco=Off): TextInputHost, AsusHotkey, AsusPTPService, ShellHost + динамический ctfmon (строго SessionId > 0).
+  * E3_Right (786432: Core 18,19): оболочка (explorer, sihost, ApplicationFrameHost, SearchHost, SecurityHealthSystray, StartMenuExperienceHost + динамические RuntimeBroker, ShellExperienceHost с Eco=Off); лаунчеры (steam, steamwebhelper, EpicGamesLauncher, GalaxyClient с Eco=Auto).
+  * Bridges (5 мостов сеанса): fontdrvhost (986886, Eco=Auto); igfxEM, AsusOSD, NVDisplay.Container *Session* (986880, Eco=Off); RtkAudUService64 *-background* (1044480, Eco=Off).
+  * Браузеры (Chrome, Edge, Firefox) и 3D-игры: строго CpuSet = 0 (все 24 потока, защита Mojo IPC и Thread Director), браузеры с GpuPreference = 1 (iGPU).
+- Класс 2A — Тяжёлая диагностика вендора и утилиты (Жёсткое запирание на Core 23 — Hard Affinity = 8388608, BelowNormal, CpuSet = 0, Cold = true, без IFEO):
+  * AsusSystemAnalysis, AsusSystemDiagnosis, 0, FSViewer, SumatraPDF, notepad.
+- Класс 2B — Резидентные выключатели (Мягкие CPU Sets в E4_L20..L23, Eco = Auto):
+  * Core 20 (1048576): PresentMonService, WUDFHost (обычный), NVDisplay.Container (основной).
+  * Core 21 (2097152): SurSvc, collector_service, WmiPrvSE, unsecapp, WmiApSrv, ipf_helper, ipfsvc, IntelSoftwareAssetManagerService, telemetry_agent.
+  * Core 22 (4194304): SearchIndexer, OneDrive, OneDrive.Sync.Service, RstMwService.
+  * Core 23 (8388608): LockApp, ThunderboltService, WMIRegistrationService, jhi_service, Intel_PIE_Service, ArmouryCrate*, AsusAppService, AsusCertService, AsusLink*, AsusOptimization*, AsusSoftwareManager, AsusSwitch, msedgewebview2, Widget* + динамические DataExchangeHost, backgroundTaskHost, SearchProtocolHost, SearchFilterHost, FileCoAuth.
+- Класс 2C — Спящие внешние апдейтеры и периодические писцы (Нативный IFEO CpuPriorityClass = 1 [Idle], IoPriority = 0 без масок ядра и без изменения PagePriority — 12 агентов):
+  * esrv_svc.exe, esrv.exe, AsusSoftwareManagerAgent.exe, telemetry_agent.exe, OneDrive.exe, OneDrive.Sync.Service.exe, msedgewebview2.exe, AsusUpdateChecker.exe, MicrosoftEdgeUpdate.exe, OneDriveStandaloneUpdater.exe, updater.exe, platform_experience_helper.exe.
+- Класс 3 — Хранители и контуры обратной связи (Полная неприкосновенность: CpuSet = 0 / Auto, без IFEO):
+  * StateRepository, CryptSvc, WlanSvc, StorSvc, nsi, Dnscache, CompatTelRunner, ipf_uf, esrv_svc (активный процесс), mfpmp (PPL), bthserv, BthAvctpSvc (общий svchost).
+[4. ОПТИЧЕСКИЙ КОНВЕЙЕР, ШИНЫ AC И ДИСКОВЫЙ ВВОД-ВЫВОД]
+- DWM и дисплей: OverlayTestMode = 5 (MPO Off); Intel FeatureTestControl = 0x9250 (DPST Off); нативный Display P3 без программного Windows ACM (AutoColorManagementEnabled = 0 для 8-bit + FRC); Grayscale AA (ClearTypeLevel = 0, EnhancedContrastLevel = 0, FontSmoothing = "2", FontSmoothingType = 1).
+- Шины от сети AC: PCIe ASPM = 0, USB Selective Suspend = 0, Disk Idle = 0, NVMe APST = 0 (GUID d639518a); Wi-Fi 6E AX211 (MIMOPowerSaveMode = 3, ThroughputBoosterEnabled = 0).
+- MMCSS и NTFS: Games, Playback, Audio, Pro Audio, Distribution -> Priority = 6, Scheduling Category = High, SystemResponsiveness = 10; HAGS = 2 (сток), Win32PrioritySeparation = 2 (сток), NtfsMemoryUsage = 1 (сток), disablelastaccess = 3, disable8dot3 = 1.
+- Автономные NTFS-модули (Extras для любых ПК, включая 2-ядерные): HotZones_NoIndex_ACL (точечный запрет индексирования и явные ACE), DiskCompact_MFT (сжатие MFT, пересборка $UsnJrnl и ReTrim).
+
+[5. ЖЁСТКИЕ ИНВАРИАНТЫ ИСПОЛНЕНИЯ И СТОП-ЛИСТ (v13.6.2 FINAL)]
+- Инвариант 1 (ZERO RESIDENT FOOTPRINT = 0 МБ RAM в покое): Запрещены любые постоянно висящие в RAM процессы PowerShell / C# / сторожи (даже с 0% CPU и WaitForExit) — удержание ~80 МБ RAM и .NET GC размывают микродетали. Только 3 событийные задачи (Priority 7, лимит PT10M): MediaPipeline_DwmAudio_Pin (каскад схождения отложенных служб до ~100с), MediaPipeline_AudioEvent_Pin (Audio/Operational 65/101/102 + 150 мс, IgnoreNew), MediaPipeline_SelfHeal_Pin (507/1, SCM 7036, Display 4101 + 2с).
+- Инвариант 2 (ZERO KERNEL TRACE): Запрещены Audit Process Creation (4688) и подписка на Win32_ProcessStartTrace (поднимает NT Kernel Logger в WmiPrvSE и перегружает Ring Bus).
+- Инвариант 3 (ZERO DISK ARTIFACTS + VERIFIED SID ACL + EXACT BACKUP): Никаких .ps1/.dll в C:\ProgramData. Предкомпилированная ModernAffinity.dll (REG_BINARY), Routes (-Depth 5) и скрипты хранятся в HKLM:\SOFTWARE\Citadel (права по SID S-1-5-18, S-1-5-32-544, S-1-5-32-545 + проверка Get-Acl; снимок исходных параметров в Backup).
+- Инвариант 4 (СВОБОДА ПЛАНИРОВЩИКА / PLANNED FREEDOM): Кратковременная миграция потока с заданным мягким CPU Set при пике нагрузки не является ошибкой; в пользовательской Windows 11 IFEO PerfOptions применяет только CpuPriorityClass и IoPriority (игнорируя CpuAffinityMask).
+- СТОП-ЛИСТ (ПРОВЕРЕНО И ОТКЛОНЕНО — НЕ ПРЕДЛАГАТЬ):
+  * Жёсткие маски Hard Affinity на audiodg/dwm/игры/браузеры (ломает Mojo IPC и зажимает звук);
+  * Вынос системных svchost (DPS, InventorySvc, camsvc, whesvc) в E4 с EcoQoS (растягивает ALPC и вносит грязь в цвет);
+  * Ограничение 6 Хранителей (StateRepository, CryptSvc, WlanSvc, StorSvc, nsi, Dnscache) или узлов обратной связи (ipf_uf, esrv_svc, CompatTelRunner, mfpmp, Bluetooth svchost);
+  * Жёсткая фиксация периодических агентов (esrv, AsusSoftwareManagerAgent) на дальнем Core 23 или проход 300s (прогоняет опрос датчиков через Ring Bus мимо DWM);
+  * Совместное размещение мостов ввода и USB IRQ на Core 6 (использовать E3_Left = 196608 на Core 16-17);
+  * Изменение Win32PrioritySeparation (36/38), HAGS=0, DisablePagingExecutive=1, NtfsMemoryUsage=2, PagePriority, Pagefile=0, BYOVD/неподписанные драйверы, LatencyMon+WPA одновременно, CoalescingTimerInterval=32, IgnoreTimerResolution, CPMINCORES=100, ParkControl, ISLC, Edge StartupBoost=0.
+
+[6. АЛГОРИТМ СИНТЕЗА ПОД ДРУГОЕ ЖЕЛЕЗО (ИНСТРУКЦИЯ ДЛЯ БУДУЩЕГО ИИ)]
+1. СБОР ТОПОЛОГИИ: Выдать пользователю одноразовую read-only команду PowerShell для сбора модели CPU, числа физических ядер и логических потоков (включён ли HT/SMT), границ кэш-кластеров L2, контроллеров PCI/HDAUDIO, активных процессов, спящих служб, задач планировщика вендоров и автозагрузки Run.
+2. КЛАССИФИКАЦИЯ ПО 5 КАТЕГОРИЯМ И РАСЧЁТ МАСОК:
+   - Исполнители -> мягкие CPU Sets (E1-E3) + EcoQoS = Off (никогда не ставить жёсткую маску на audiodg).
+   - Тяжёлая диагностика вендора -> жёсткое запирание на последнем E-ядре (Hard Affinity, Cold = true) без удушения по I/O.
+   - Прочие резидентные выключатели -> мягкие CPU Sets на дальних E-ядрах (E4, Eco = Auto).
+   - Спящие внешние апдейтеры и периодические писцы -> нативный IFEO (Idle + IoPriority = 0) без масок ядра и без PagePriority.
+   - Хранители и датчики питания/турбо-буста -> строго CpuSet = 0 / Auto, без IFEO.
+   - При включённом HT/SMT объединять оба логических потока одного физического P-ядра в единую пару бит (P0 = 0x03, P1 = 0x0C); E-ядра (и LP-E ядра на Core Ultra) группировать строго по границам физических L2-кластеров.
+   - На однородных CPU без E-ядер (6-8 ядер): роль Волнореза выполняет центральное ядро между графическим IRQ и периферией, роль дальнего отстойника E4 — последнее физическое ядро/пара потоков; на 2-ядерных ПК использовать только шины AC, MPO Off, Grayscale AA, IFEO IoPriority=0 и NTFS-модули Extras.
+3. РАСКЛАДКА IRQ ПО КЛАССАМ УСТРОЙСТВ: Оставить P0 и P3 с маской 0x00 (чистые от IRQ); развести dGPU, iGPU, Сеть, NVMe, USB xHCI и Аудио по остальным P-ядрам.
+4. ИНВАРИАНТЫ ЯДРА: Zero Resident Footprint (0 МБ RAM), Zero Kernel Trace, Zero Disk Artifacts, Single Source of Truth (Routes -Depth 5), Verified SID ACL, Exact Full Backup.
+5. ВАЛИДАЦИЯ: Разовый (10-30 сек) локаленезависимый замер PDH IRQ/DPC (PdhAddEnglishCounter) и frame-pacing без постоянных агентов в памяти.

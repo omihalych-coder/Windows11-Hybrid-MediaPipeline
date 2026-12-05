@@ -1,0 +1,146 @@
+# ==============================================================================
+# 🏰 ЕДИНЫЙ АУДИТОР АРХИТЕКТУРЫ: CITADEL COHESION + SYSTEM OPTICS (v13.6.2 FINAL)
+# Zero Resident Footprint (0 МБ RAM), Single Source of Truth (Routes + Cold/Dyn),
+# 12 Low-IO IFEO Agents, Verified SID ACL, Exact Full Backup и proc_cover.
+# Сохранять на диск в кодировке UTF-8 с BOM! Запускать от имени Администратора.
+# ==============================================================================
+
+$RegRoot   = "HKLM:\SOFTWARE\Citadel"
+$BackupKey = "$RegRoot\Backup"
+if (-not (Test-Path $RegRoot)) {
+    Write-Host "СБОЙ: Ветка реестра $RegRoot не найдена. Запустите .\Citadel_Cohesion_Master_v13.6.2_RU.ps1." -ForegroundColor Red
+    return
+}
+$Reg = Get-ItemProperty $RegRoot
+if (-not ("ModernAffinity" -as [type])) { [System.Reflection.Assembly]::Load($Reg.DllBytes) | Out-Null }
+
+$Rows = @()
+function Add-Row ($Id, $Check, $Status, $Info) {
+    $script:Rows += [PSCustomObject]@{ Критерий = $Id; Проверка = $Check; Статус = $Status; Детали = $Info }
+}
+
+Write-Host "`n=== ЕДИНЫЙ АУДИТ CITADEL: COHESION + SYSTEM OPTICS (v13.6.2 FINAL) ===" -ForegroundColor Cyan
+
+# 1. COH-1: Аппаратные шлюзы IRQ
+$IrqRules = @(
+    @{ Bus = "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI";     Pat = "*VEN_10DE&DEV_28E0*"; Hex = 0x02; Name = "RTX4060";     Opt = $false },
+    @{ Bus = "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI";     Pat = "*VEN_8086&DEV_A788*"; Hex = 0x06; Name = "IntelUHD";    Opt = $false },
+    @{ Bus = "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI";     Pat = "*VEN_8086&DEV_7A70*"; Hex = 0x10; Name = "WiFi6E";      Opt = $false },
+    @{ Bus = "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI";     Pat = "*VEN_10EC&DEV_8168*"; Hex = 0x10; Name = "Ethernet";    Opt = $false },
+    @{ Bus = "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI";     Pat = "*VEN_144D&DEV_A80C*"; Hex = 0x20; Name = "SamsungNVMe"; Opt = $false },
+    @{ Bus = "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI";     Pat = "*VEN_8086&DEV_7A60*"; Hex = 0x40; Name = "USB_xHCI";    Opt = $false },
+    @{ Bus = "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI";     Pat = "*VEN_8086&DEV_7A50*"; Hex = 0x80; Name = "AudioDSP";    Opt = $false },
+    @{ Bus = "HKLM:\SYSTEM\CurrentControlSet\Enum\HDAUDIO"; Pat = "*VEN_10DE&DEV_22BE*"; Hex = 0x80; Name = "NvHdmiAudio"; Opt = $true  }
+)
+$BadIrq = @()
+foreach ($Rule in $IrqRules) {
+    $Found = $false
+    Get-ChildItem $Rule.Bus -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like $Rule.Pat } | ForEach-Object {
+        Get-ChildItem $_.PSPath -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -ne "Device Parameters" -and (Test-Path (Join-Path $_.PSPath "Device Parameters")) } | ForEach-Object {
+            $Found = $true
+            $b = (Get-ItemProperty (Join-Path $_.PSPath "Device Parameters\Interrupt Management\Affinity Policy") -Name "AssignmentSetOverride" -ErrorAction SilentlyContinue).AssignmentSetOverride
+            if (-not $b -or ($b[0] -ne $Rule.Hex)) { $BadIrq += "$($Rule.Name)(STOCK)" }
+        }
+    }
+    if (-not $Found -and -not $Rule.Opt) { $BadIrq += "$($Rule.Name)(Missing)" }
+}
+Add-Row "COH-1 IRQ" "Аппаратные шлюзы MSI-X IRQ" $(if ($BadIrq.Count -eq 0) { "НОРМА" } else { "СБОЙ" }) $(if ($BadIrq.Count -eq 0) { "Все активные контроллеры на целевых P-ядрах" } else { "Сбой: $($BadIrq -join ', ')" })
+
+# 2. Единый источник истины (HKLM:\SOFTWARE\Citadel\Routes)
+$RouteMap = @{}
+($Reg.Routes | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $RouteMap[$_.Name] = $_.Value }
+$AllProcs = Get-Process
+$BadRoutes = @(); $CheckedRoutes = 0
+
+foreach ($p in $AllProcs) {
+    $h = try { $p.Handle } catch { [IntPtr]::Zero }
+    if ($h -eq [IntPtr]::Zero -or $null -eq $h) { continue }
+    $name = $p.ProcessName
+    if ($name -eq "WmiPrvSE") { continue }
+    if ($name -eq "ctfmon" -and $p.SessionId -eq 0) { continue }
+    if ($name -eq "dwm") { $CheckedRoutes++; if ([ModernAffinity]::GetCpuSet($h) -ne 774) { $BadRoutes += "dwm" }; continue }
+    if ($name -eq "audiodg") { $CheckedRoutes++; if ([ModernAffinity]::GetCpuSet($h) -ne 12416 -or [ModernAffinity]::IsEcoQosOn($h)) { $BadRoutes += "audiodg" }; continue }
+    if ($name -eq "fontdrvhost") { $CheckedRoutes++; if ([ModernAffinity]::GetCpuSet($h) -ne 986886) { $BadRoutes += "fontdrvhost" }; continue }
+    if ($name -eq "WUDFHost") {
+        $CheckedRoutes++
+        $exp = if ($p.BasePriority -ge 13) { 3072 } else { 1048576 }
+        if ([ModernAffinity]::GetCpuSet($h) -ne $exp) { $BadRoutes += "WUDFHost" }
+        continue
+    }
+    $r = $RouteMap[$name]
+    if ($null -ne $r) {
+        if ($r.Dyn) { continue }
+        $CheckedRoutes++
+        if ($r.Cold) {
+            if ($p.ProcessorAffinity -ne 8388608 -or -not [ModernAffinity]::IsEcoQosOn($h)) { $BadRoutes += "$name(Cold)" }
+        } else {
+            $cs = [ModernAffinity]::GetCpuSet($h); $eco = [ModernAffinity]::IsEcoQosOn($h)
+            if ($cs -ne [uint64]$r.Mask -or ($r.Eco -eq 0 -and $eco) -or ($r.Eco -eq 1 -and -not $eco)) { $BadRoutes += "$name(cs=$cs)" }
+        }
+    }
+}
+$HasAud = ($AllProcs | Where-Object { $_.ProcessName -eq "audiodg" }).Count -gt 0
+Add-Row "ROUTES-SSOT" "Соблюдение таблицы маршрутов (Routes)" $(if ($BadRoutes.Count -eq 0) { "НОРМА" } else { "СБОЙ" }) $(if ($BadRoutes.Count -eq 0) { "Проверено=$CheckedRoutes | audiodg=$HasAud | Ошибок=0" } else { "Сбой: $($BadRoutes -join ', ')" })
+# 3. COH-3 & COL-4: Службы E2 и 6 хранителей (CpuSet = 0)
+$BadSvc = @()
+Get-CimInstance Win32_Service | Where-Object { $_.Name -in @("DPS","InventorySvc","camsvc","whesvc","Winmgmt","netprofm") -and $_.State -eq "Running" } | ForEach-Object {
+    $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+    if ($p -and $p.Handle -and ([ModernAffinity]::GetCpuSet($p.Handle) -ne 49152 -or [ModernAffinity]::IsEcoQosOn($p.Handle))) { $BadSvc += $_.Name }
+}
+Get-CimInstance Win32_Service | Where-Object { $_.Name -in @("StateRepository","CryptSvc","WlanSvc","StorSvc","nsi","Dnscache") -and $_.State -eq "Running" } | ForEach-Object {
+    $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+    if ($p -and $p.Handle -and [ModernAffinity]::GetCpuSet($p.Handle) -ne 0) { $BadSvc += "$($_.Name)!=0" }
+}
+Add-Row "COH-3 / COL-4" "Экранированные службы (49152) и 6 хранителей (0)" $(if ($BadSvc.Count -eq 0) { "НОРМА" } else { "СБОЙ" }) $(if ($BadSvc.Count -eq 0) { "Все запущенные службы в целевых сегментах" } else { "Сбой: $($BadSvc -join ', ')" })
+
+# 4. COH-4: MPO Off + IFEO (Idle + IoPriority=0) для 12 писцов и спящих апдейтеров
+$Mpo = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Name "OverlayTestMode" -ErrorAction SilentlyContinue).OverlayTestMode
+$LowIoList = @(
+    "esrv_svc.exe", "esrv.exe", "AsusSoftwareManagerAgent.exe", "telemetry_agent.exe",
+    "OneDrive.exe", "OneDrive.Sync.Service.exe", "msedgewebview2.exe",
+    "AsusUpdateChecker.exe", "MicrosoftEdgeUpdate.exe", "OneDriveStandaloneUpdater.exe",
+    "updater.exe", "platform_experience_helper.exe"
+)
+$IoOk = 0
+foreach ($Exe in $LowIoList) {
+    $Perf = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$Exe\PerfOptions" -ErrorAction SilentlyContinue
+    if ($Perf -and $Perf.IoPriority -eq 0 -and $Perf.CpuPriorityClass -eq 1) { $IoOk++ }
+}
+Add-Row "COH-4 Трасса/IO" "DWM без MPO + 12 агентов в IFEO Idle/IO=0" $(if (($Mpo -eq 5) -and ($IoOk -eq 12)) { "НОРМА" } else { "СБОЙ" }) "OverlayTestMode=$Mpo | IFEO=$IoOk/12"
+
+# 5. COH-5: Шины AC
+$Scheme = ([regex]::Match((powercfg /getactivescheme), '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}')).Value
+function Test-AcZero ($Sub, $Set) {
+    $Lines = powercfg /query $Scheme $Sub $Set | Select-String "0x[0-9a-fA-F]{8}"
+    if (-not $Lines -or $Lines.Count -lt 2) { return $false }
+    return ($Lines[-2].Line -match "0x00000000")
+}
+$Aspm = Test-AcZero "SUB_PCIEXPRESS" "ASPM"
+$Usb  = Test-AcZero "2a737441-1930-4402-8d77-b2bebba308a3" "48e6b7a6-50f5-4782-a5d4-53bb8f07e226"
+$Nvme = Test-AcZero "0012ee47-9041-4b5d-9b77-535fba8b1442" "d639518a-e56d-4345-8af2-b9f32fb26109"
+Add-Row "COH-5 Шины AC" "Непрерывность PCIe ASPM, USB и NVMe APST на AC" $(if ($Aspm -and $Usb -and $Nvme) { "НОРМА" } else { "СБОЙ" }) "ASPM_Off=$Aspm | USB_Off=$Usb | NVMeAPST_Off=$Nvme"
+
+# 6. COH-6: Registry-Native v13.6.2 FINAL (Zero Resident RAM = 0 МБ, SID ACL, Backup, локаленезависимый 4688)
+$ZeroDisk = (-not (Test-Path "C:\ProgramData\MediaPipeline")) -and (-not (Test-Path "C:\Program Files\Citadel"))
+$ZeroRam  = $null -eq (Get-CimInstance Win32_Process -Filter "Name='powershell.exe' AND CommandLine LIKE '%SOFTWARE\\Citadel%' AND ProcessId != $PID" -ErrorAction SilentlyContinue)
+$AclOk    = $null -ne ((Get-Acl -Path $RegRoot).Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544" })
+$BakProps = Get-ItemProperty $BackupKey -ErrorAction SilentlyContinue
+$BakOk    = ($null -ne $BakProps) -and ($null -ne $BakProps.SystemResponsiveness)
+$TMain    = Get-ScheduledTaskInfo -TaskName "MediaPipeline_DwmAudio_Pin" -ErrorAction SilentlyContinue
+$TAud     = Get-ScheduledTaskInfo -TaskName "MediaPipeline_AudioEvent_Pin" -ErrorAction SilentlyContinue
+$THeal    = Get-ScheduledTaskInfo -TaskName "MediaPipeline_SelfHeal_Pin" -ErrorAction SilentlyContinue
+$AudRaw   = (auditpol /get /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}" | Out-String)
+$Aud4688  = ($AudRaw -match "No Auditing|Без аудита") -and ($AudRaw -notmatch "Success|Успех")
+Add-Row "COH-6 Ядро v13.6.2" "Zero-File + Zero-RAM (0 МБ) + SID ACL + Backup + 4688_Off" $(if ($ZeroDisk -and $ZeroRam -and $AclOk -and $BakOk -and ($null -ne $TMain) -and ($null -ne $TAud) -and ($null -ne $THeal) -and $Aud4688) { "НОРМА" } else { "СБОЙ" }) "ZeroDisk=$ZeroDisk | ZeroRAM=$ZeroRam | ACL=$AclOk | Bak=$BakOk | 4688_Off=$Aud4688"
+
+$Rows | Format-Table -AutoSize
+
+# Реальный отчёт покрытия процессов (proc_cover)
+$assigned = 0; $free = 0; $unreadable = 0
+foreach ($p in $AllProcs) {
+    $h = try { $p.Handle } catch { [IntPtr]::Zero }
+    if ($h -eq [IntPtr]::Zero -or $null -eq $h) { $unreadable++; continue }
+    if ([ModernAffinity]::GetCpuSet($h) -ne 0 -or $p.ProcessorAffinity -ne 16777215) { $assigned++ } else { $free++ }
+}
+Write-Host "=== ПОКРЫТИЕ ПРОЦЕССОВ (PROC_COVER) ===" -ForegroundColor Cyan
+[PSCustomObject]@{ Всего_процессов = $AllProcs.Count; Назначено_топологией = $assigned; Свободно_для_ОС = $free; Защищено_ядром_PPL = $unreadable } | Format-Table -AutoSize

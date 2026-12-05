@@ -1,0 +1,45 @@
+# ⚙️ ENGINEERING STANDARD FOR WINDOWS TUNERS: EVOLUTION OF KERNEL TOPOLOGY ENFORCEMENT (`v13.6.2 FINAL`)
+
+> **Document Purpose:** Reference standard for system engineers, Windows tuners, and AI assistants on safe, silent, and fully reversible delivery of system policies (`CPU Sets`, `Hard Affinity`, `EcoQoS`, `MSI-X IRQ`, `IFEO`, `MMCSS`, output optics) in client Windows 11 (`24H2/25H2`).  
+> **Approved Execution Standard:** **`Zero-File Registry-Native + Zero Resident Footprint (0 MB RAM) + Zero Kernel Trace + Single Source of Truth (Routes -Depth 5) + 6-Class Role Metamodel + Verified SID ACL + Exact Backup`** (`v13.6.2 FINAL`).
+
+---
+
+## 1. The Core Challenge of Policy Enforcement in Windows 11
+1. **OS Dynamism:** Windows periodically respawns key processes (`audiodg.exe`, `dwm.exe`, `WUDFHost.exe`, delayed services) with new `PID`s and stock affinity masks.
+2. **The Cost of Control:** Any permanently resident monitoring loop (even showing `0%` in Task Manager) holds `~80 MB RAM`, triggers `.NET GC` wakeups, and/or generates system activity (`NTFS`, `csc.exe`, `WmiPrvSE`, `ETW`), which **blurs fine image micro-detail and adds input viscosity**.
+3. **Three-Tier Nature of Intervention:** Controlling **CPU time queues** (`CpuPriorityClass`), **NVMe storage queues** (`IoPriority`), and **spatial silicon placement** (`CPU Sets` / `Hard Affinity` / `IRQ`) are three independent mechanisms with distinct costs on the `Ring Bus`.
+
+---
+
+## 2. Chronology & Empirical Findings Across 12 Evolutionary Stages
+
+| Stage | Policy Delivery Mechanism | Discovered Kernel Defect or Insight | Final Verdict |
+| :--- | :--- | :--- | :--- |
+| **1** | Resident `while ($true)` loop + blanket `Hard Affinity` for all processes | Breaks `Intel Thread Director`, constricts audio stage, holds permanent RAM | **Rejected** (`Hard Affinity` permitted only for heavy diagnostics in `Cold`) |
+| **2** | Global Security Auditing (`Security Event ID 4688`) | `LSASS` fires an event on every process launch $\rightarrow$ `powershell.exe` / `csc.exe` storms and cursor micro-stutters | **Rejected** (`4688` explicitly disabled) |
+| **3** | Resident C# daemon subscribed to `Win32_ProcessStartTrace` (`ETW`) | Forces global kernel `NT Kernel Logger` session inside `WmiPrvSE.exe`, overloading `Ring Bus` | **Strictly Prohibited (`Zero Kernel Trace`)** |
+| **4** | Aggressive logon trigger (`Priority 4 — Normal`, start at 3s) | Competes with initial `DWM` and GPU driver initialization at user logon | **Rejected** (moved to `Priority 7` and delayed-service convergence cascade) |
+| **5** | File-based hybrid in `C:\ProgramData` + on-the-fly `Add-Type` compilation | File tampering risk (`EoP`), `csc.exe` noise on every event, localized string filter `param2='running'` fails on non-English OS | **Rejected** |
+| **6** | Fileless `Registry-Native` core + delta check `EnsureRoute` (`v13.2`) | Precompiled `ModernAffinity.dll` (`REG_BINARY`) stored in registry: loads into RAM in `< 1 ms`, zero disk files | **Adopted (`Zero Disk Artifacts`)** |
+| **7** | Locale-independent `SID ACL` + UTF-16LE Base64 (`-EncodedCommand`) (`v13.3`) | Registry permissions via universal `SID`s (`S-1-5-18`, `S-1-5-32-544`, `S-1-5-32-545`) verified via `Get-Acl` eliminate localization failures | **Adopted (`Verified SID ACL`)** |
+| **8** | Ultra-light resident `WaitForExit` watcher (`0.00% CPU`, `~80 MB RAM`) (`v13.5`) | Holding `~80 MB RAM` and background `.NET GC` wakeups blur fine image micro-detail | **Rejected** $\rightarrow$ reverted to **`Zero Resident Footprint (0 MB RAM)`** |
+| **9** | Hard `IFEO CpuAffinityMask` on `audiodg.exe` vs. soft `CPU Set` | Hard mask at 0 ms constricts audio and creates micro-jitter; soft `CPU Set` + event hook (`Audio/Operational 65/101/102 + 150 ms`) preserves stage | **Adopted soft control for Executors** |
+| **10** | Full service/scheduler audit + role taxonomy (`v13.6.2 FINAL`) | Sleeping external updaters (12 agents) intercepted via `IFEO (Idle + IoPriority=0)`; ASUS diagnostics locked on `Core 23` (`Cold`); sensors/keepers stay `Auto` | **Adopted into baseline standard (`v13.6.2`)** |
+| **11** | Decoupling `USB Core 6` (`E3_Left = 196608`), `PT10M` timeout & removing `Core 23` cages from periodic agents | `IFEO CpuAffinityMask` is ignored in Windows 11 Home/Pro, and pinning `esrv`/agents to `Core 23` pushes sensor polling across `Ring Bus` past `DWM`; freeing `Core 6` from input bridges removes micro-stutters | **Adopted into reference (`Planned Freedom` + `IFEO Idle/IO=0`)** |
+| **12** | Evolving Auditor into cohesion stability telemetry & cross-AI filtering | Distinguishing "home address" (`Soft CPU Set`) from "hard cage": brief peak migration is normal; Auditor logs route retention (%) and `Core 0/3` silence | **Approved verification standard** |
+
+---
+
+## 3. Summary Matrix of Rules for Windows System Engineers
+
+| # | Principle | Engineering Implementation (`v13.6.2 FINAL`) | Prohibited Anti-Pattern |
+| :--- | :--- | :--- | :--- |
+| **1** | **Zero Resident Footprint** | Strictly event-driven tasks (`0 MB RAM` at idle, immediate exit after execution, `PT10M` limit). | Any permanently resident PowerShell / C# process in RAM (`80+ MB RAM` and GC wakeups). |
+| **2** | **Zero Kernel Trace** | Targeted event channels `Audio/Operational` (`EventID 65/101/102`), `System` (`507/1/7036`), `Display`. | Enabling `Audit 4688` or subscribing to `Win32_ProcessStartTrace` (`NT Kernel Logger`). |
+| **3** | **Zero Disk Artifacts** | Binary DLL, `Routes` table, and scripts stored inside protected `HKLM:\SOFTWARE\...`. | Placing `.ps1` / `.exe` files for `SYSTEM` tasks in `C:\ProgramData`. |
+| **4** | **Role Taxonomy & Planned Freedom** | Soft `CPU Sets` ("home address") for Executors/Gateways, `Cold` (`Core 23`) for ASUS diagnostics, `IFEO (Idle + IoPriority=0)` without core cages for 12 updaters/agents, `Auto` for Keepers and sensors. | Applying a single template (hard mask or `Core 23` cage) indiscriminately across all processes. |
+| **5** | **Bus & Input Decoupling** | Exclusive `Core 6` for `USB xHCI IRQ` (`0x40`), input bridges on clean `E3_Left = 196608` (`Core 16–17`). | Co-locating input bridges and `USB IRQ` on `Core 6` (`196672`). |
+| **6** | **Locale-Free Self-Audit & Telemetry** | Excluding auditor `$PID` in `ZeroRAM` check, optional `NvHdmiAudio`, accurate discrete/numeric `powercfg` parsing, and stability logging. | Searching `%Citadel%` without `ProcessId != $PID`, failing when no external HDMI display is attached, or flagging scheduler freedom as an error. |
+| **7** | **Verified SID ACL** | Registry ACLs via `SID` (`S-1-5-18`, `S-1-5-32-544`, `S-1-5-32-545`) + `Get-Acl` verification. | Localized strings like `"BUILTIN\Administrators"` or quoted `schtasks /tr` arguments. |
+| **8** | **Cross-AI Verification Rule** | Using external AI models to catch code/logic bugs, backed by mandatory live hardware A/B testing. | Blindly accepting "averaged" AI suggestions (such as unpinning `DWM = 774`). |

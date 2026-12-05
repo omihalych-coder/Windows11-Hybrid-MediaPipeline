@@ -1,0 +1,74 @@
+---
+
+### Stage 5 (`v11.3`–`v11.4`): "Bus Optics" & Triple Mirrored Intra-Cluster Asymmetry (`E1 + E2 + E3`)
+* **Physical Discovery (Short Local Cycles Arbitration):**  
+  Gradients at `240 Hz` (`8-bit + FRC`) depend on nanosecond arbitration delays across `Ring Bus` / `IDI` stops and short kernel `ALPC` calls between `svchost.exe` and `IMC`.
+* **Key Stage A/B Findings:**
+  1. **Mirrored Intra-Cluster Split (`E1`, `E2`, `E3`, strictly without `EcoQoS`):** Inside each 4 MB L2 module, the real-time engine is separated from its supporting services on opposite execution edges:
+     * `E1` (Color): `dwm.exe` on left (`774`) vs. `WUDFHost (BasePriority >= 13)` + 5 display services on right (`3072`, `EcoQoS = Off`). Shared 4 MB L2 preserves smooth gradients while edge separation eliminates local `L1/L2` arbiter contention, restoring spatial depth and lightness.
+     * `E2` (Audio & Shielding): `audiodg.exe` on left (`12416`, `EcoQoS = Off`) vs. audio services (`DAX3API`, `IntelAudioService`, active `RtkAudUService64`) + **6 background `svchost`** (`DPS`, `InventorySvc`, `camsvc`, `whesvc`, `Winmgmt`, `netprofm`) on right (`49152`, `EcoQoS = Off`).
+     * `E3` (Input & Shell): input bridges (`TextInputHost`, `AsusHotkey`, `AsusPTPService`, `ShellHost`, dynamic `ctfmon` with `SessionId > 0`) on left (`196608`, `Core 16–17`, `EcoQoS = Off`, **isolated from `Core 6` `USB xHCI`**) vs. desktop shell (`explorer`, `sihost`, `RuntimeBroker`, `SearchHost`, `SecurityHealthSystray`) on right (`786432`, `Core 18–19`, `EcoQoS = Off`).
+  2. **Far-Bus-Edge Paradox (`COL-2`) & Breakwater (`Core 3`):** Moving `DPS`, `InventorySvc`, `camsvc`, `whesvc` to far `E4` (`Core 21`) with `EcoQoS` stretched `ALPC` calls across the entire `Ring Bus` to the `IMC`, immediately introducing **color muddiness**. Placing them on a short bus arm in `E2` (`49152`) without `EcoQoS` behind empty `Core 3` ("Breakwater") completely eliminated color jitter.
+  3. **Inviolability of "Keepers" & "Saturation Equilibrium":** Restricting `StateRepository`, `CryptSvc`, `WlanSvc`, `StorSvc`, `nsi`, `Dnscache` muted color saturation and slowed NDIS networking—permanently fixed at `CpuSet = 0 / Auto`. Shifting `SearchHost` and `SecurityHealthSystray` between `E3` and `E4` produced visually identical results, confirming Saturation Equilibrium.
+
+### Stage 6 (`v13.0`–`v13.4`): Fileless `Registry-Native` Core & Cold-Boot Convergence Telemetry
+* **Fileless Kernel:** Zero disk files (`Zero Disk Artifacts`), precompiled `ModernAffinity.dll` (`REG_BINARY`) stored in `HKLM:\SOFTWARE\Citadel` (`< 1 ms` RAM load), delta-check `EnsureRoute`, universal `SID` ACLs (`S-1-5-18`, `S-1-5-32-544`, `S-1-5-32-545`) via Base64 `-EncodedCommand` verified with `Get-Acl`, audio event stabilization (`Audio/Operational EventID 65, 101, 102` + `150 ms` pause + `IgnoreNew`), `SelfHeal` (`+2s`), and full stock snapshot (`HKLM:\SOFTWARE\Citadel\Backup`).
+* **Cold-Boot Convergence Telemetry (`20s → 40s → 100s`):**  
+  Post-reboot profiling showed system convergence occurs in waves: `20s` (core pipelines pinned, delayed services starting), `40s` (graphics/input contours settled), `~95–100s` (all 6 shielded `svchost` and session bridges reach `PASS`). Startup cascade spans up to `95s` with `PT10M` timeout.
+
+### Stages 7–9 (`v13.5`–`v13.6.2 FINAL`): Cost of the "Invisible Observer," 8 Live A/B Tests & Cross-AI Audit
+1. **A/B #1 — Rejecting Resident `WaitForExit` Watchers (`0 MB RAM`):** Even a `0.00% CPU` resident `.NET` process holding `~80 MB RAM` triggers `.NET GC` wakeups that blur micro-detail. Reverting to purely event-driven tasks (`0 MB RAM` at idle) restored crystalline clarity.
+2. **A/B #2 — Soft `CPU Set = 12416` vs. Hard `IFEO CpuAffinityMask` on `audiodg.exe`:** Hard locking constricted `APO` child threads (`Dolby DAX3` / `Realtek`) and narrowed the soundstage (rejected). Soft `CPU Set = 12416` preserved `Thread Director` freedom inside `E2_Left`.
+3. **A/B #3–4 — Leaving `mfpmp.exe` (`PPL`) & Shared Bluetooth `svchost` (`bthserv`, `BthAvctpSvc`) in `Auto`:** Restricting `PPL` media containers or shared `svchost` containers degraded hardware decode and buffer latency (rejected).
+4. **A/B #5–6 — "Sleeping Triggers" (`12 Agents` in `IFEO Idle + IoPriority = 0`) & Client `IFEO` Boundaries:** Five external updaters (`AsusUpdateChecker.exe`, `MicrosoftEdgeUpdate.exe`, `OneDriveStandaloneUpdater.exe`, `updater.exe`, `platform_experience_helper.exe`) plus 7 loggers (`12` total) set to `IFEO (CpuPriorityClass = 1, IoPriority = 0)` eliminated NVMe queue bursts. In client Windows 11 Home/Pro, `IFEO PerfOptions` ignores `CpuAffinityMask`, and pinning periodic sensor pollers (`esrv`, `AsusSoftwareManagerAgent`) to far `Core 23` or a `300s` pass pushes sensor traffic across `Ring Bus` past `DWM` (rejected—kept in `CpuSet = 0` with `IFEO Idle/IO=0`).
+5. **A/B #7–8 — Feedback Loop Immunity vs. Hard-Pinned Vendor Diagnostics:** Power/thermal feedback nodes (`ipf_uf`, `esrv_svc`, `CompatTelRunner`) stay untouched in `Auto` to protect `Thermal Velocity Boost`, whereas heavy resident vendor analyzers (`AsusSystemAnalysis`, `AsusSystemDiagnosis`) are hard-pinned to `Core 23` (`Hard Affinity = 8388608`, `BelowNormal`, `Cold = $true`).
+6. **Cross-AI Audit Lesson & Three-Tier Kernel Intervention Model:** Cross-auditing with external AI (Mistral) caught code edge cases (`PT6M` timeout, `Audit 4688` noise, `Core 6` input/USB overlap) while confirming that "averaged" AI suggestions (like unpinning `DWM = 774`) degrade live display output. Every AI suggestion requires live A/B hardware verification.
+
+---
+
+## 3. Comprehensive 30-Item Stop-List of Verified & Rejected Tweaks
+
+Every item below was **tested on live hardware (or audited across community configs)** and rejected due to degraded smoothness, stage depth, color accuracy, or OS stability:
+1. Resident watchers (`while ($true)` / `WaitForExit` holding `~80 MB RAM` and `.NET GC` wakeups).
+2. Global `Security Event ID 4688` process auditing (`LSASS` / `csc.exe` storms).
+3. `Win32_ProcessStartTrace` (`ETW` / `NT Kernel Logger` inside `WmiPrvSE` overloading `Ring Bus`).
+4. File-based hybrid scripts in `C:\ProgramData` and runtime `Add-Type` compilation (`EoP` risk and `csc.exe` latency).
+5. Aggressive logon priority (`Priority 4` at `3s`) and localized string filters (`param2='running'`).
+6. Hard Affinity masks (`IFEO CpuAffinityMask`) on `audiodg.exe` or `dwm.exe` (constricts `APO` threads and narrows soundstage).
+7. Core affinity masks on games, 3D engines, or browsers (`Chrome`, `Edge`, `Firefox` — breaks `Chromium Mojo IPC`).
+8. Enabling `Windows Auto Color Management (ACM = 1)` on `8-bit + FRC` panels (double quantization & FRC flicker).
+9. Global core reservation via `NtSetSystemInformation (Class 175)` (`0xC0000003 STATUS_INVALID_INFO_CLASS` in user mode).
+10. Thread binding on `csrss.exe` (blocked by `Windows Protected Process Light / PPL`).
+11. Altering `Win32PrioritySeparation` (`36 / 0x24` or `38 / 0x26` — shatters L2 locality; keep stock `2`).
+12. Explicit `HighQoS` (`ControlMask = 1, StateMask = 0`) on `dwm` and `audiodg` bridges (keep stock `Auto`).
+13. Moving system `svchost.exe` (`DPS`, `InventorySvc`, `camsvc`, `whesvc`) to far `E4` with `EcoQoS` (stretches `ALPC` calls and muddies color).
+14. Pinning the "Six Keepers" (`StateRepository`, `CryptSvc`, `WlanSvc`, `StorSvc`, `nsi`, `Dnscache`) to E-Cores.
+15. Throttling platform feedback loops (`ipf_uf`, `esrv_svc`, `CompatTelRunner.exe`, `default-browser-agent.exe`) via `IFEO` or E-Cores.
+16. Pinning `mfpmp.exe` (`PPL`) or Bluetooth services (`bthserv`, `BthAvctpSvc` in shared `svchost`).
+17. Moving `DWM` into shared 4 MB L2 cache with `E4` background noise (`15728646` instead of `774`).
+18. Capturing system `ctfmon.exe` in `Session 0` (capture strictly at `SessionId > 0`).
+19. Lowering `PagePriority` alongside `IoPriority = 0`, or adding `TiWorker.exe` / `TrustedInstaller.exe`.
+20. Disabling `HAGS` (`HwSchMode = 1`), `DisablePagingExecutive = 1`, or `NtfsMemoryUsage = 2` (keep stock `HAGS = 2`, `0`, `1`).
+21. Global timer coalescing (`CoalescingTimerInterval = 32`) and `IgnoreTimerResolution`.
+22. Modifying `CPMINCORES = 100`, `LatencyHintPerf / EPP`, `IDLERESILIENCY`, or disabling `Edge StartupBoost`.
+23. Third-party resident "optimizers" (`ParkControl`, `ISLC`).
+24. Ignoring `IRQ` reset after clean NVIDIA driver updates (`Errata COH-1`).
+25. Kernel driver replacement via vulnerable loaders (`BYOVD` / unsigned drivers).
+26. Disabling the pagefile (`Pagefile = 0`) on `16 GB RAM` systems (causes `Hard Pagefaults` and NVMe DPC spikes).
+27. Running two kernel trace sessions simultaneously (`LatencyMon + WPA`).
+28. Co-locating input bridges and `USB xHCI IRQ` on `Core 6` (`196672` instead of `196608`).
+29. Hard-pinning periodic agents (`esrv`, `AsusSoftwareManagerAgent`) to `Core 23` or running a `300s` pass.
+30. Relying on `IFEO CpuAffinityMask` in client Windows 11 Home/Pro editions.
+
+---
+
+## 4. Summary of Live Hardware Telemetry Benchmarks (`v13.6.2 FINAL`)
+
+* **5-Second Intra-Cluster `E1` Split & Breakwater Profile (`Win32_PerfRawData_Counters_ProcessorInformation`, `240 Hz Display P3`):**
+  * `Core 0` (IMC reserve) & `Core 3` (Guard Core Breakwater): **`0.00 ms` Kernel / `0.00 ms` DPC** (`28` and `36` system timer IRQs over 5s).
+  * `Core 8–9` (`E1_Left`, `DWM = 774`): **`0.00 ms` DPC**, only **`16 / 23` IRQ delta** (`3–4 IRQs/sec`).
+  * `Core 10–11` (`E1_Right`, `WUDFHost High = 3072`): **`306 / 172` IRQ delta** (`61 IRQs/sec`), isolating all display driver interrupts to the right edge of `E1`.
+  * `Core 20` (`E4` Lane 1, `NVDisplay LocalSystem`): **`406` IRQ delta** (`81 IRQs/sec`, `0.109s/min` CPU), kept completely outside `E1`.
+* **10-Second Active Audio/Video/Network `PDH` Profile (`i9-14900HX`, `24T`, `HT Off`):**
+  * `Core 0` (`0x00`): `0.156% IRQ / 0.155% DPC` (`6.6 DPC/s`) | `Core 1` (`RTX 4060 + UHD`): `0.777% IRQ / 0.465% DPC` (`479.3 DPC/s`) | `Core 2` (`UHD + DWM`): `0.466% IRQ / 0.000% DPC` (`10.2 DPC/s`) | `Core 3` (Breakwater `0x00`): `0.154% IRQ / 0.155% DPC` (`12.0 DPC/s`).
+  * `Core 4` (`Wi-Fi 6E + GbE`): `0.775% IRQ / 1.085% DPC` | `Core 5` (`Samsung NVMe`): `0.620% IRQ / 0.156% DPC` | `Core 6` (`USB 3.20 xHCI` exclusive): `0.310% IRQ / 0.465% DPC` | `Core 7` (`Audio DSP + HDMI Audio`): `0.466% IRQ / 0.155% DPC` | `Core 8..23` (`E1–E4`): **`0.000% DPC`** (`1.0–9.9 DPC/s`).
