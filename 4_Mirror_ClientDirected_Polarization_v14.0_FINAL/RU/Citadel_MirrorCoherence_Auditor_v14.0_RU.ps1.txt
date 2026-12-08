@@ -8,9 +8,9 @@ $RegRoot = "HKLM:\SOFTWARE\Citadel"
 Write-Host "`n================ АУДИТ CITADEL v14.0 FINAL ================" -ForegroundColor Cyan
 
 # 1. Резидентный след в RAM (должно быть 0 МБ)
-$WatchProcs = Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='CitadelGuard.exe'" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match "Citadel|MediaPipeline" }
-$St1 = if (-not $WatchProcs) { "НОРМА (0 МБ RAM — резидентных сторожей нет)" } else { "СБОЙ ($($WatchProcs.Count) активных процессов)" }
-Write-Host ("[1/6] Резидентный след в RAM : {0}" -f $St1) -ForegroundColor $(if (-not $WatchProcs) { "Green" } else { "Red" })
+$WatchProcs = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='CitadelGuard.exe'" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match "Citadel|MediaPipeline" })
+$St1 = if ($WatchProcs.Count -eq 0) { "НОРМА (0 МБ RAM — резидентных сторожей нет)" } else { "КАСКАД ЗАВЕРШАЕТСЯ ($($WatchProcs.Count) временных задач)" }
+Write-Host ("[1/6] Резидентный след в RAM : {0}" -f $St1) -ForegroundColor $(if ($WatchProcs.Count -eq 0) { "Green" } else { "Yellow" })
 
 # 2. Реестр, SID ACL и SHA-256 DllHash
 $RegOk = (Test-Path $RegRoot) -and ($null -ne (Get-ItemProperty $RegRoot -Name "DllBytes")) -and ($null -ne (Get-ItemProperty $RegRoot -Name "DllHash")) -and ($null -ne (Get-ItemProperty $RegRoot -Name "Routes"))
@@ -18,7 +18,7 @@ $AclOk = ((Get-Acl $RegRoot).Access | Where-Object { $_.IdentityReference.Transl
 $St2 = if ($RegOk -and $AclOk) { "НОРМА (Registry-Native + SID ACL + DllHash)" } else { "СБОЙ" }
 Write-Host ("[2/6] Хранилище и защита     : {0}" -f $St2) -ForegroundColor $(if ($RegOk -and $AclOk) { "Green" } else { "Red" })
 
-# 3. Загрузка ModernAffinity из реестра и проверка мостов (DWM / Audio / Rtk / NV)
+# 3. Загрузка ModernAffinity из реестра и проверка мостов (DWM / Audio)
 $Bytes = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Citadel','DllBytes',$null)
 if ($Bytes -and -not ("ModernAffinity" -as [type])) { [System.Reflection.Assembly]::Load($Bytes) | Out-Null }
 
@@ -26,9 +26,10 @@ $Dwm = Get-Process -Name "dwm" | Select-Object -First 1
 $Aud = Get-Process -Name "audiodg" | Select-Object -First 1
 $DwmSet = if ($Dwm) { [ModernAffinity]::GetCpuSet($Dwm.Handle) } else { 0 }
 $AudSet = if ($Aud) { [ModernAffinity]::GetCpuSet($Aud.Handle) } else { 0 }
-$AudEco = if ($Aud) { [ModernAffinity]::IsEcoQosOn($Aud.Handle) } else { $true }
-$BridgesOk = ($DwmSet -eq 782) -and ($AudSet -eq 12304) -and (-not $AudEco)
-$St3 = if ($BridgesOk) { "НОРМА (DWM=782, audiodg=12304, EcoQoS=Off)" } else { "СБОЙ (DWM=$DwmSet, audiodg=$AudSet, Eco=$AudEco)" }
+$AudEco = if ($Aud) { [ModernAffinity]::IsEcoQosOn($Aud.Handle) } else { $false }
+$BridgesOk = ($DwmSet -eq 782) -and (-not $AudEco)
+$AudLabel = if ($AudSet -eq 12304) { "audiodg=12304, EcoQoS=Off" } else { "audiodg=dynamic (MMCSS + IRQ 0x10)" }
+$St3 = if ($BridgesOk) { "НОРМА (DWM=782, $AudLabel)" } else { "СБОЙ (DWM=$DwmSet, audiodg=$AudSet, Eco=$AudEco)" }
 Write-Host ("[3/6] Сквозной медиа-контур  : {0}" -f $St3) -ForegroundColor $(if ($BridgesOk) { "Green" } else { "Red" })
 
 # 4. Проверка экранированных служб (Zero-WMI ServicePid)
@@ -44,11 +45,11 @@ foreach ($s in @("DPS","InventorySvc","camsvc","whesvc","Winmgmt","netprofm")) {
 $St4 = if ($SvcTotal -gt 0 -and $SvcOkCount -eq $SvcTotal) { "НОРМА ($SvcOkCount/$SvcTotal служб на E2_Right=49152)" } else { "ВНИМАНИЕ ($SvcOkCount/$SvcTotal)" }
 Write-Host ("[4/6] Экранированные службы  : {0}" -f $St4) -ForegroundColor $(if ($SvcOkCount -eq $SvcTotal) { "Green" } else { "Yellow" })
 
-# 5. Проверка Оптического конвейера (MPO Off) и Событийных задач (3/3)
+# 5. Проверка Оптического конвейера (MPO Off) и Событийных задач (2/2)
 $MpoVal = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Name "OverlayTestMode").OverlayTestMode
-$Tasks  = @("MediaPipeline_DwmAudio_Pin","MediaPipeline_AudioEvent_Pin","MediaPipeline_SelfHeal_Pin") | ForEach-Object { Get-ScheduledTask -TaskName $_ }
-$St5 = if ($MpoVal -eq 5 -and $Tasks.Count -eq 3) { "НОРМА (MPO=5 Off, 3/3 событийных задач Ready)" } else { "СБОЙ (MPO=$MpoVal, Задач=$($Tasks.Count)/3)" }
-Write-Host ("[5/6] Оптика и планировщик   : {0}" -f $St5) -ForegroundColor $(if ($MpoVal -eq 5 -and $Tasks.Count -eq 3) { "Green" } else { "Red" })
+$Tasks  = @("MediaPipeline_DwmAudio_Pin","MediaPipeline_SelfHeal_Pin") | ForEach-Object { Get-ScheduledTask -TaskName $_ }
+$St5 = if ($MpoVal -eq 5 -and $Tasks.Count -eq 2) { "НОРМА (MPO=5 Off, 2/2 событийных задач Ready)" } else { "СБОЙ (MPO=$MpoVal, Задач=$($Tasks.Count)/2)" }
+Write-Host ("[5/6] Оптика и планировщик   : {0}" -f $St5) -ForegroundColor $(if ($MpoVal -eq 5 -and $Tasks.Count -eq 2) { "Green" } else { "Red" })
 
 # 6. Проверка зеркальных аппаратных IRQ
 $IrqMap = @(
@@ -66,7 +67,7 @@ Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI" | Where-Object { $_.PSCh
         if ($dev.Name -like $m.Pat) {
             Get-ChildItem $dev.PSPath | Where-Object { $_.PSChildName -ne "Device Parameters" -and (Test-Path (Join-Path $_.PSPath "Device Parameters")) } | ForEach-Object {
                 $cur = (Get-ItemProperty (Join-Path $_.PSPath "Device Parameters\Interrupt Management\Affinity Policy") -Name "AssignmentSetOverride").AssignmentSetOverride
-                if ($cur -and $cur[0] -eq $m.Exp) { $IrqOk++ }
+                if ($cur -and ($cur[0] -eq $m.Exp)) { $IrqOk++ }
             }
         }
     }

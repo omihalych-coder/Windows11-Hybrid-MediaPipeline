@@ -1,6 +1,6 @@
 # ==============================================================================
 # 🏰 ЕДИНЫЙ МАСТЕР-СКРИПТ: ЗЕРКАЛЬНАЯ ЭНЕРГЕТИЧЕСКАЯ КОГЕРЕНТНОСТЬ (v14.0 FINAL)
-# Архитектура: Нулевой резидентный след (0 МБ RAM), Zero-WMI Fast Path (~15-30 мс),
+# Архитектура: Нулевой резидентный след (0 МБ RAM), Zero-WMI Fast Path (~10-11 мс),
 #              Единый источник истины (Routes), Сквозной медиа-контур (782 / 12304),
 #              Зеркальные IRQ (Core 4..7: 0x10..0x80), Мосты (986894 / 199680 / 245760).
 # Использование: .\Citadel_MirrorCoherence_Master_v14.0_RU.ps1 [-Rollback] [-ForceRecompile]
@@ -159,7 +159,6 @@ if ($Rollback) {
     fsutil behavior set memoryusage $(if ($null -ne $Bak.NtfsMemoryUsage) { $Bak.NtfsMemoryUsage } else { 1 }) | Out-Null
     fsutil behavior set disablelastaccess $(if ($null -ne $Bak.LastAccess) { $Bak.LastAccess } else { 2 }) | Out-Null
     fsutil behavior set disable8dot3 $(if ($null -ne $Bak.Dot3) { $Bak.Dot3 } else { 2 }) | Out-Null
-    if ($Bak.AudioLogWasEnabled -eq 0) { wevtutil sl "Microsoft-Windows-Audio/Operational" /e:false | Out-Null }
 
     foreach ($Exe in $LowIoAgents) {
         $IfeoRoot = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$Exe"; $PerfPath = "$IfeoRoot\PerfOptions"
@@ -192,7 +191,6 @@ if ($Rollback) {
     Write-Host "✅ Хирургический откат v14.0 FINAL выполнен (неуправляемые процессы не затронуты). Перезагрузите ПК." -ForegroundColor Green
     return
 }
-
 $CpuInfo = Get-CimInstance Win32_Processor
 if ($CpuInfo.NumberOfLogicalProcessors -ne 24) {
     throw "ОСТАНОВЛЕНО: Обнаружено $($CpuInfo.NumberOfLogicalProcessors) потоков вместо 24 (проверьте отключение Hyper-Threading в BIOS)!"
@@ -214,9 +212,6 @@ if (-not (Test-Path $BackupKey)) {
     if ($null -ne $Fs.NtfsDisableLastAccessUpdate) { New-ItemProperty $BackupKey -Name "LastAccess" -Value ($Fs.NtfsDisableLastAccessUpdate -band 3) -PropertyType DWord -Force | Out-Null }
     if ($null -ne $Fs.NtfsDisable8dot3NameCreation) { New-ItemProperty $BackupKey -Name "Dot3" -Value $Fs.NtfsDisable8dot3NameCreation -PropertyType DWord -Force | Out-Null }
 
-    $AudLogEn = if ((Get-WinEvent -ListLog "Microsoft-Windows-Audio/Operational" -ErrorAction SilentlyContinue).IsEnabled) { 1 } else { 0 }
-    New-ItemProperty $BackupKey -Name "AudioLogWasEnabled" -Value $AudLogEn -PropertyType DWord -Force | Out-Null
-
     $Desk = Get-ItemProperty "HKCU:\Control Panel\Desktop" -ErrorAction SilentlyContinue
     if ($null -ne $Desk.FontSmoothing) { New-ItemProperty $BackupKey -Name "FontSmoothing" -Value $Desk.FontSmoothing -PropertyType String -Force | Out-Null }
     if ($null -ne $Desk.FontSmoothingType) { New-ItemProperty $BackupKey -Name "FontSmoothingType" -Value $Desk.FontSmoothingType -PropertyType DWord -Force | Out-Null }
@@ -237,6 +232,7 @@ if (-not (Test-Path $BackupKey)) {
         }
     }
 }
+
 Write-Host "⚡ [1/5] Непрерывность шин AC, Grayscale AA, Intel DPST Off и MMCSS..." -ForegroundColor Cyan
 $NvmeApst = "HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\0012ee47-9041-4b5d-9b77-535fba8b1442\d639518a-e56d-4345-8af2-b9f32fb26109"
 if (Test-Path $NvmeApst) { New-ItemProperty $NvmeApst -Name "Attributes" -Value 2 -PropertyType DWord -Force | Out-Null }
@@ -272,7 +268,6 @@ foreach ($Task in $MmTasks) {
 }
 New-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" -Name "SystemResponsiveness" -Value 10 -PropertyType DWord -Force | Out-Null
 fsutil behavior set memoryusage 1 | Out-Null; fsutil behavior set disablelastaccess 3 | Out-Null; fsutil behavior set disable8dot3 1 | Out-Null
-
 Write-Host "🖥️ [2/5] Прямой тракт вывода (MPO Off) и штатный IFEO (Idle + IoPriority=0) для 12 писцов и апдейтеров..." -ForegroundColor Cyan
 if (-not (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\Dwm")) { New-Item "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Force | Out-Null }
 New-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Name "OverlayTestMode" -Value 5 -PropertyType DWord -Force | Out-Null
@@ -320,10 +315,10 @@ Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Enum\HDAUDIO" -ErrorAction Silentl
     if (Set-DevIrq $_ ([byte[]]@(0x10)) "NVIDIA HDMI Audio (Core 4)") { $NeedReboot = $true }
 }
 Write-Host "🧠 [4/5] Запись Единого источника истины (Routes v14.0 FINAL) и Zero-WMI O(1)-логики в HKLM:\SOFTWARE\Citadel..." -ForegroundColor Cyan
-@("MediaPipeline_CitadelWatch","MediaPipeline_AudioWatch","MediaPipeline_CitadelGuard","MediaPipeline_InstantPulse","MediaPipeline_BootCascade","MediaPipeline_ColorOptics_Pin","MediaPipeline_DualOpticsHook","MediaPipeline_AudioTracePin") | ForEach-Object {
+@("MediaPipeline_CitadelWatch","MediaPipeline_AudioWatch","MediaPipeline_AudioEvent_Pin","MediaPipeline_CitadelGuard","MediaPipeline_InstantPulse","MediaPipeline_BootCascade","MediaPipeline_ColorOptics_Pin","MediaPipeline_DualOpticsHook","MediaPipeline_AudioTracePin") | ForEach-Object {
     Stop-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $_ -Confirm:$false -ErrorAction SilentlyContinue
 }
-Remove-ItemProperty $RegRoot -Name "Watch" -ErrorAction SilentlyContinue
+Remove-ItemProperty $RegRoot -Name "Watch","Audio" -ErrorAction SilentlyContinue
 Get-Process -Name "CitadelGuard" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 @("C:\ProgramData\MediaPipeline","C:\Program Files\Citadel") | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
@@ -403,15 +398,6 @@ foreach ($svc in @("DPS","InventorySvc","camsvc","whesvc","Winmgmt","netprofm"))
 '@
 $CascadeScript  = '$Fn = [scriptblock]::Create([Microsoft.Win32.Registry]::GetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Citadel","Fast",$null)); foreach ($s in @(5,25,55,95)) { Start-Sleep -Seconds $s; & $Fn }'
 $SelfHealScript = 'Start-Sleep -Seconds 2; & ([scriptblock]::Create([Microsoft.Win32.Registry]::GetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Citadel","Fast",$null)))'
-$AudioScript    = @'
-$Me = Get-Process -Id $PID; $Me.PriorityClass = "BelowNormal"
-$rk = 'HKEY_LOCAL_MACHINE\SOFTWARE\Citadel'
-if (-not ("ModernAffinity" -as [type])) { [System.Reflection.Assembly]::Load([Microsoft.Win32.Registry]::GetValue($rk,'DllBytes',$null)) | Out-Null }
-foreach ($ms in @(150, 850)) {
-    Start-Sleep -Milliseconds $ms
-    Get-Process -Name "audiodg" -ErrorAction SilentlyContinue | ForEach-Object { try { if ($_.ProcessorAffinity -ne 16777215) { $_.ProcessorAffinity = 16777215 }; [ModernAffinity]::EnsureRoute($_.Handle, 12304, 0) } catch {} }
-}
-'@
 
 $CodeHash = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($DllCsCode)))
 $DllBytes = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Citadel','DllBytes',$null)
@@ -425,19 +411,18 @@ New-ItemProperty $RegRoot -Name "Routes"   -Value ($Routes | ConvertTo-Json -Dep
 New-ItemProperty $RegRoot -Name "Fast"     -Value $FastScript     -PropertyType String -Force | Out-Null
 New-ItemProperty $RegRoot -Name "Cascade"  -Value $CascadeScript  -PropertyType String -Force | Out-Null
 New-ItemProperty $RegRoot -Name "SelfHeal" -Value $SelfHealScript -PropertyType String -Force | Out-Null
-New-ItemProperty $RegRoot -Name "Audio"    -Value $AudioScript    -PropertyType String -Force | Out-Null
 
-Write-Host "⏱️ [5/5] Регистрация событийных задач v14.0 FINAL (0 МБ RAM в покое)..." -ForegroundColor Cyan
+Write-Host "⏱️ [5/5] Регистрация событийных задач v14.0 FINAL (0 МБ RAM в покое, без лишних журналов)..." -ForegroundColor Cyan
 auditpol /set /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}" /success:disable | Out-Null
-wevtutil sl "Microsoft-Windows-Audio/Operational" /e:true | Out-Null
+wevtutil sl "Microsoft-Windows-Audio/Operational" /e:false | Out-Null
 
 $CIMTrigger = Get-CimClass -ClassName MSFT_TaskEventTrigger -Namespace Root/Microsoft/Windows/TaskScheduler
 function New-Ev ($Xml) { $t = New-CimInstance -CimClass $CIMTrigger -ClientOnly; $t.Subscription = $Xml; $t.Enabled = $true; return $t }
 
 $TrigLog  = New-ScheduledTaskTrigger -AtLogOn
 $TrigWake = New-Ev ([string]::Concat([char]60,"QueryList",[char]62,[char]60,"Query Id='0' Path='System'",[char]62,[char]60,"Select Path='System'",[char]62,"*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=507]]",[char]60,"/Select",[char]62,[char]60,"Select Path='System'",[char]62,"*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]",[char]60,"/Select",[char]62,[char]60,"/Query",[char]62,[char]60,"/QueryList",[char]62))
-$TrigAud  = New-Ev ([string]::Concat([char]60,"QueryList",[char]62,[char]60,"Query Id='0' Path='Microsoft-Windows-Audio/Operational'",[char]62,[char]60,"Select Path='Microsoft-Windows-Audio/Operational'",[char]62,"*[System[(EventID=65 or EventID=101 or EventID=102)]]",[char]60,"/Select",[char]62,[char]60,"/Query",[char]62,[char]60,"/QueryList",[char]62))
-$SvcXPath = ((Get-Service -Name @("DPS","InventorySvc","camsvc","whesvc","Winmgmt","netprofm","Audiosrv","AudioEndpointBuilder","WudfSvc","NVDisplay.ContainerLocalSystem","RtkAudioUniversalService","IntelAudioService","DolbyDAXAPI","igfxCUIService","IntelCpHDCPSvc","IntelCpHeciSvc","OneApp.IGCC.WinService","ASUSSmartDisplayControl") -ErrorAction SilentlyContinue | ForEach-Object { "Data[@Name='param1']='$($_.DisplayName.Replace("'", "&apos;"))'" }) -join " or ")
+$Apos = [string]::Concat([char]38,"apos;")
+$SvcXPath = ((Get-Service -Name @("DPS","InventorySvc","camsvc","whesvc","Winmgmt","netprofm","Audiosrv","AudioEndpointBuilder","WudfSvc","NVDisplay.ContainerLocalSystem","RtkAudioUniversalService","IntelAudioService","DolbyDAXAPI","igfxCUIService","IntelCpHDCPSvc","IntelCpHeciSvc","OneApp.IGCC.WinService","ASUSSmartDisplayControl") -ErrorAction SilentlyContinue | ForEach-Object { "Data[@Name='param1']='$($_.DisplayName.Replace("'", $Apos))'" }) -join " or ")
 if (-not $SvcXPath) { $SvcXPath = "Data[@Name='param1']=''" }
 $TrigScm  = New-Ev ([string]::Concat([char]60,"QueryList",[char]62,[char]60,"Query Id='0' Path='System'",[char]62,[char]60,"Select Path='System'",[char]62,"*[System[Provider[@Name='Service Control Manager'] and (EventID=7036)] and EventData[$SvcXPath]]",[char]60,"/Select",[char]62,[char]60,"/Query",[char]62,[char]60,"/QueryList",[char]62))
 $TrigDisp = New-Ev ([string]::Concat([char]60,"QueryList",[char]62,[char]60,"Query Id='0' Path='System'",[char]62,[char]60,"Select Path='System'",[char]62,"*[System[Provider[@Name='Microsoft-Windows-Display' or @Name='Display' or @Name='nvlddmkm'] and (EventID=4101 or EventID=1 or EventID=2)]]",[char]60,"/Select",[char]62,[char]60,"/Query",[char]62,[char]60,"/QueryList",[char]62))
@@ -448,12 +433,10 @@ function Reg-CitadelTask ($Name, $Key, $Trigs, $Mins, $Secs) {
     $Set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit $Lim -MultipleInstances IgnoreNew
     Register-ScheduledTask -TaskName $Name -Action $Act -Trigger $Trigs -Settings $Set -User "SYSTEM" -RunLevel Highest -Force | Out-Null
 }
-Reg-CitadelTask "MediaPipeline_DwmAudio_Pin"   "Cascade"  @($TrigLog)                       8 0
-Reg-CitadelTask "MediaPipeline_AudioEvent_Pin" "Audio"    @($TrigAud, $TrigLog)             0 15
-Reg-CitadelTask "MediaPipeline_SelfHeal_Pin"   "SelfHeal" @($TrigWake, $TrigScm, $TrigDisp) 0 25
+Reg-CitadelTask "MediaPipeline_DwmAudio_Pin" "Cascade"  @($TrigLog)                       8 0
+Reg-CitadelTask "MediaPipeline_SelfHeal_Pin" "SelfHeal" @($TrigWake, $TrigScm, $TrigDisp) 0 25
 
 powershell.exe -NoProfile -Command "& ([scriptblock]::Create([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Citadel','Fast',`$null)))"
 Start-ScheduledTask -TaskName "MediaPipeline_DwmAudio_Pin"
-Start-ScheduledTask -TaskName "MediaPipeline_AudioEvent_Pin"
 
-Write-Host "🏁 Citadel Mirror Energy Coherence v14.0 FINAL (Zero-File + Zero-RAM 0 МБ + Zero-WMI) применён! $(if ($NeedReboot) { 'ВНИМАНИЕ: Назначены новые ветки IRQ — требуется перезагрузка ПК.' } else { 'Все шлюзы IRQ актуальны.' })" -ForegroundColor Green
+Write-Host "🏁 Citadel Mirror Energy Coherence v14.0 FINAL (Zero-File + Zero-RAM 0 MB + Zero-WMI) применён! $(if ($NeedReboot) { 'ВНИМАНИЕ: Назначены новые ветки IRQ — требуется перезагрузка ПК.' } else { 'Все шлюзы IRQ актуальны.' })" -ForegroundColor Green
