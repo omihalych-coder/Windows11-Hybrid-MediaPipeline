@@ -1,0 +1,76 @@
+# ==============================================================================
+# 🔍 MIRROR ENERGY COHERENCE AUDITOR (v14.0 FINAL, ZERO-WMI)
+# Save to disk in UTF-8 with BOM encoding! Run as Administrator.
+# ==============================================================================
+$ErrorActionPreference = "SilentlyContinue"
+$RegRoot = "HKLM:\SOFTWARE\Citadel"
+
+Write-Host "`n================ CITADEL v14.0 FINAL AUDIT ================" -ForegroundColor Cyan
+
+# 1. Resident RAM Footprint (must be 0 MB at idle)
+$WatchProcs = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='CitadelGuard.exe'" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match "Citadel|MediaPipeline" })
+$St1 = if ($WatchProcs.Count -eq 0) { "OK (0 MB RAM — zero resident watchers)" } else { "ACTIVE CASCADE ($($WatchProcs.Count) transient task(s) finishing)" }
+Write-Host ("[1/6] Resident RAM Footprint : {0}" -f $St1) -ForegroundColor $(if ($WatchProcs.Count -eq 0) { "Green" } else { "Yellow" })
+
+# 2. Registry Store, SID ACL & SHA-256 DllHash
+$RegOk = (Test-Path $RegRoot) -and ($null -ne (Get-ItemProperty $RegRoot -Name "DllBytes")) -and ($null -ne (Get-ItemProperty $RegRoot -Name "DllHash")) -and ($null -ne (Get-ItemProperty $RegRoot -Name "Routes"))
+$AclOk = ((Get-Acl $RegRoot).Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544" })
+$St2 = if ($RegOk -and $AclOk) { "OK (Registry-Native + SID ACL + DllHash)" } else { "FAIL" }
+Write-Host ("[2/6] Storage & Protection   : {0}" -f $St2) -ForegroundColor $(if ($RegOk -and $AclOk) { "Green" } else { "Red" })
+
+# 3. Load ModernAffinity from Registry & Verify Bridges (DWM / Audio)
+$Bytes = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Citadel','DllBytes',$null)
+if ($Bytes -and -not ("ModernAffinity" -as [type])) { [System.Reflection.Assembly]::Load($Bytes) | Out-Null }
+
+$Dwm = Get-Process -Name "dwm" | Select-Object -First 1
+$Aud = Get-Process -Name "audiodg" | Select-Object -First 1
+$DwmSet = if ($Dwm) { [ModernAffinity]::GetCpuSet($Dwm.Handle) } else { 0 }
+$AudSet = if ($Aud) { [ModernAffinity]::GetCpuSet($Aud.Handle) } else { 0 }
+$AudEco = if ($Aud) { [ModernAffinity]::IsEcoQosOn($Aud.Handle) } else { $true }
+$BridgesOk = ($DwmSet -eq 782) -and ($AudSet -eq 12304) -and (-not $AudEco)
+$St3 = if ($BridgesOk) { "OK (DWM=782, audiodg=12304, EcoQoS=Off)" } else { "FAIL (DWM=$DwmSet, audiodg=$AudSet, Eco=$AudEco)" }
+Write-Host ("[3/6] Direct Media Pipeline  : {0}" -f $St3) -ForegroundColor $(if ($BridgesOk) { "Green" } else { "Red" })
+
+# 4. Shielded System Services (Zero-WMI ServicePid)
+$SvcOkCount = 0; $SvcTotal = 0
+foreach ($s in @("DPS","InventorySvc","camsvc","whesvc","Winmgmt","netprofm")) {
+    $spid = [ModernAffinity]::ServicePid($s)
+    if ($spid -gt 0) {
+        $SvcTotal++
+        $sp = Get-Process -Id $spid
+        if ($sp -and ([ModernAffinity]::GetCpuSet($sp.Handle) -eq 49152) -and (-not [ModernAffinity]::IsEcoQosOn($sp.Handle))) { $SvcOkCount++ }
+    }
+}
+$St4 = if ($SvcTotal -gt 0 -and $SvcOkCount -eq $SvcTotal) { "OK ($SvcOkCount/$SvcTotal services on E2_Right=49152)" } else { "WARN ($SvcOkCount/$SvcTotal)" }
+Write-Host ("[4/6] Shielded Services      : {0}" -f $St4) -ForegroundColor $(if ($SvcOkCount -eq $SvcTotal) { "Green" } else { "Yellow" })
+
+# 5. Optical Pipeline (MPO Off) & Event-Driven Tasks (3/3)
+$MpoVal = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Name "OverlayTestMode").OverlayTestMode
+$Tasks  = @("MediaPipeline_DwmAudio_Pin","MediaPipeline_AudioEvent_Pin","MediaPipeline_SelfHeal_Pin") | ForEach-Object { Get-ScheduledTask -TaskName $_ }
+$St5 = if ($MpoVal -eq 5 -and $Tasks.Count -eq 3) { "OK (MPO=5 Off, 3/3 event-driven tasks Ready)" } else { "FAIL (MPO=$MpoVal, Tasks=$($Tasks.Count)/3)" }
+Write-Host ("[5/6] Optics & Scheduler     : {0}" -f $St5) -ForegroundColor $(if ($MpoVal -eq 5 -and $Tasks.Count -eq 3) { "Green" } else { "Red" })
+
+# 6. Mirrored Hardware IRQ Gateways
+$IrqMap = @(
+    @{ Pat = "*VEN_10DE&DEV_28E0*"; Exp = 0x06; Name = "RTX 4060" },
+    @{ Pat = "*VEN_8086&DEV_A788*"; Exp = 0x0E; Name = "Intel UHD" },
+    @{ Pat = "*VEN_8086&DEV_7A50*"; Exp = 0x10; Name = "Smart Sound DSP" },
+    @{ Pat = "*VEN_8086&DEV_7A60*"; Exp = 0x20; Name = "USB 3.20 xHCI" },
+    @{ Pat = "*VEN_8086&DEV_7A70*"; Exp = 0x40; Name = "Wi-Fi 6E AX211" },
+    @{ Pat = "*VEN_144D&DEV_A80C*"; Exp = 0x80; Name = "Samsung NVMe" }
+)
+$IrqOk = 0
+Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI" | Where-Object { $_.PSChildName -like "*VEN_*" } | ForEach-Object {
+    $dev = $_
+    foreach ($m in $IrqMap) {
+        if ($dev.Name -like $m.Pat) {
+            Get-ChildItem $dev.PSPath | Where-Object { $_.PSChildName -ne "Device Parameters" -and (Test-Path (Join-Path $_.PSPath "Device Parameters")) } | ForEach-Object {
+                $cur = (Get-ItemProperty (Join-Path $_.PSPath "Device Parameters\Interrupt Management\Affinity Policy") -Name "AssignmentSetOverride").AssignmentSetOverride
+                if ($cur -and ($cur[0] -eq $m.Exp)) { $IrqOk++ }
+            }
+        }
+    }
+}
+$St6 = if ($IrqOk -ge 6) { "OK ($IrqOk/6 PCIe IRQ gateways mirrored)" } else { "WARN ($IrqOk/6 gateways — reboot may be required)" }
+Write-Host ("[6/6] Mirrored IRQ Gateways  : {0}" -f $St6) -ForegroundColor $(if ($IrqOk -ge 6) { "Green" } else { "Yellow" })
+Write-Host "===========================================================`n" -ForegroundColor Cyan

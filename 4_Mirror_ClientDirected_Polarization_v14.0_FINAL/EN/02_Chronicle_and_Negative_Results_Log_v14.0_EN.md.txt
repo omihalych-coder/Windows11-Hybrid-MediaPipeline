@@ -1,0 +1,133 @@
+# 📊 COMPLETE RESEARCH CHRONICLE & NEGATIVE RESULTS LOG: From 8-bit+FRC Physics to Mirror Energy Coherence (`v10.2` $\rightarrow$ `v14.0 FINAL`)
+
+> **Document Purpose:** A unified, chronological ledger of every research milestone, real-world A/B test, and **rejected hypothesis (negative result)**. Structured so that future developers and testers can trace every architectural pivot, exact process names, benchmark figures, and the exhaustive **Stop-List of 36 tested and rejected tweaks**, preventing wasted effort on dead-end paths.
+
+---
+
+## 1. Reference Testbed & Immutable Hardware Parameters
+All experiments were conducted on a single reference platform:
+* **CPU & Caches (`Intel Core i9-14900HX`):** `8 P-Cores` (`Core 0..7`, `2 MB L2` per core) + `16 E-Cores` (`Core 8..23`, 4 physical modules `E1–E4` of 4 cores each sharing **`4 MB L2` per module**), unified shared **`L3 = 36 MB` (`36864 KB`, 24 slices of `1.5 MB` on the `Ring Bus`)**, `NUMA = 1`.
+* **Core BIOS Invariant:** **Hyper-Threading disabled** (`24` physical and logical threads `0xFFFFFF`), eliminating virtual-thread contention over execution ports and `L1/L2` caches on performance cores.
+* **Graphics & Panel:** Hybrid / Optimus (`Intel UHD Graphics` + `NVIDIA GeForce RTX 4060 Laptop GPU`), `Sharp SHP1590` display (`2560×1600 @ 240 Hz`, `Display P3` gamut, native **`8-bit + FRC`** structure, **`4.16 ms`** subframe period).
+* **Audio, Network & Storage:** `Intel Smart Sound Technology DSP` + `Realtek ALC294` (`32-bit / 48 kHz` pass-through + `Audio Offload`) + `Dolby DAX3`, `Intel Wi-Fi 6E AX211`, `Realtek PCIe GbE`, `Samsung 990 PRO NVMe` (`MSI-X`, active `DirectStorage / BypassIO`).
+* **OS:** Retail client Windows 11 (`24H2 / 25H2`) with zero gutted Windows services and zero unsigned drivers.
+
+---
+
+## 2. Chronology of Research Pivots (`Stages 1–11`: `v10.2` $\rightarrow$ `v14.0 FINAL`)
+
+### Stage 1 (`v10.2`–`v10.3`): `8-bit + FRC` Panel Physics, Retiring `Windows ACM` & "Media Comfort Degradation"
+* **Discovery #1 (Double Quantization of `Windows ACM` on `8-bit + FRC` Panels):** Enabling built-in Windows Auto Color Management (`AutoColorManagementEnabled = 1`) on a 240 Hz `8-bit + FRC` panel triggered double `sRGB → FP16 scRGB → Display P3` conversion inside the `DWM` compositor, inducing `FRC temporal dithering` and eye strain. Retiring software `ACM` in favor of direct 8-bit output via a custom self-signed `EDID/ICM Display P3` driver (`pnputil`, no `Test Signing`) and luminance-only **`Grayscale AA`** (`ClearTypeLevel = 0`, `EnhancedContrastLevel = 0`, `FontSmoothing = "2"`, `FontSmoothingType = 1`) eliminated chromatic subpixel shimmer on text edges.
+* **Discovery #2 ("Media Comfort Degradation" in Vendor "Sport Mode"):** Stock OEM "Sport" profiles raised peak clocks but made the image look "harsh" and "grainy" due to asynchronous interrupt collisions and bus power-saving micro-sleeps (`PCIe ASPM`, `NVMe APST`, `USB Suspend`, `Intel DPST`).
+* **Discovery #3 (Browser `Mojo IPC` Integrity):** Splitting browser child processes (`Chrome`, `Edge`, `Firefox`) across separate cores hung tabs due to broken `Chromium Mojo IPC` synchronization. Browsers were left unconstrained across all 24 threads (`16777215`, `CpuSet = 0`) with hardware video decode routed to `Intel Quick Sync` (`GpuPreference = 1`).
+
+### Stage 2 (`v10.4`–`v11.1`): Birth of "Citadel" — Spatial Isolation & the Legacy "Silence Guard Core"
+* **Win32 API Dump:** Attempting global core reservation via `NtSetSystemInformation (Class 175)` returned **`0xC0000003` (`STATUS_INVALID_INFO_CLASS`)** — confirming that user-mode isolation must be built per-process via soft `CPU Sets` (`SetProcessDefaultCpuSetMasks`).
+* **Initial Routing & Legacy "Silence Guard Core" (`Core 3`):** Early designs left `Core 0` (`0x00`) and `Core 3` (*Silence Guard Core* `0x00`) empty of `IRQs` as a buffer between graphics (`Core 1–2`) and peripherals (`Core 4–7`), while moving background pools into `E4` to protect `Ring Ratio` and `L3 = 36 MB`.
+* **Real-World Validation:** *Fallout: New Vegas* (elimination of cell-transition micro-stutters) and *GTA: San Andreas* (smooth frame pacing and clean depth rendering without fan patches).
+
+### Stage 3 (`v11.1-alpha` A/B Test): "Adaptive Suspension: Comfort vs. Sport"
+* **Tested Hypothesis:** Pulling `dwm.exe` out of `Intel UHD` L2 locality (`3846 → 3840`) and compressing the shell into `E4`.
+* **Result:** Input felt snappier, but the image turned **dry, harsh, and "nervous"**, losing tonal plasticity. Proved that `DWM` must share cores with the display driver.
+
+### Stage 4 (`v11.2`): "Citadel Cohesion", the "Backward Glance" Principle & 4 Lanes in `E4`
+* **Solution:** Splitting `E4` into **4 regular lanes (`Core 20..23`)** cut background leaks onto P-cores from `7.68s` down to **`0.00s`**. Throttling top NVMe background writers (`esrv_svc`, `OneDrive`, `msedgewebview2`, `telemetry_agent`) via **`IoPriority = 0` (`CpuPriorityClass = 1`) strictly without touching `PagePriority`** eliminated NVMe bus micro-stalls.
+* **Hardware *Errata*:**
+  1. Clean NVIDIA/Audio driver reinstalls create a new device instance key with stock `IRQ` policy (requires re-running Master + reboot).
+  2. `NVIDIA HDMI Audio` exists in the registry only when an external HDMI/USB-C display is physically attached.
+  3. In `powercfg /query`, discrete settings (`PCIe ASPM`) list possible indices before current `AC`, whereas numeric ranges (`NVMe APST`) output only current `AC` and `DC` hex values — hence the second-to-last hex line (`$Lines[-2]`) is exact for numeric ranges and serves as an index-verified heuristic for discrete settings.
+
+### Stage 5 (`v11.3`–`v11.4`): "Bus Optics" & Intra-Cluster Splitting (`E1 + E2 + E3`)
+* **Findings:** Inside each 4 MB L2 module, the real-time engine is separated from helper services on opposite edges without `EcoQoS` (`E1`: `DWM` left vs display services right `3072`; `E2`: `audiodg` left vs audio services + **6 shielded `svchost`** right `49152`). Moving system `svchost` to outer `E4` with `EcoQoS` stretched `ALPC` calls to `IMC` and muddied color clarity. Restricting the "6 Keepers" (`StateRepository`, `CryptSvc`, `WlanSvc`, `StorSvc`, `nsi`, `Dnscache`) muted color saturation — permanently pinned to `Auto`.
+
+### Stage 6 (`v13.0`–`v13.4`): Fileless `Registry-Native` Core & Convergence Cascade (`20s → 40s → 100s`)
+* **Solution:** Zero disk artifacts (`Zero Disk Artifacts`), storing precompiled `ModernAffinity.dll` (`REG_BINARY`) and `Routes (-Depth 5)` inside `HKLM:\SOFTWARE\Citadel` protected by universal `SIDs`, single-shot `Backup`, and a logon cascade up to `95–100s` (`PT8M–PT10M`).
+
+### Stage 7 (`v13.5`–`v13.6.2 FINAL`): Cost of the "Invisible Observer" & 8 Live A/B Tests
+* **Key Findings:** Retiring the resident `WaitForExit` watcher (`~80 MB RAM` + `.NET GC` wakeups blurred micro-detail $\rightarrow$ **`0 MB RAM`**); banning `Hard Affinity` on `audiodg.exe` (narrows soundstage); placing **12 sleeping updaters/writers** in `IFEO (Idle + IoPriority = 0)` within the free pool (`CpuSet = 0`) without a `Core 23` cage or `300s` pass; locking heavy OEM diagnostics and static 2D viewers (`AsusSystemAnalysis`, `AsusSystemDiagnosis`, `0`, `FSViewer`, `SumatraPDF`, `notepad`) into **`Cold` (`Hard Affinity = 8388608`, `BelowNormal`, `Eco = On`)** on `Core 23`; keeping feedback loops (`ipf_uf`, `esrv_svc`, `CompatTelRunner`, `mfpmp`, `Bluetooth svchost`) untouched.
+
+### Stage 8 (`Planned Freedom`) & Stage 9 (Cross-AI Audit Lessons & `Dyn-1..Dyn-5` Rules)
+* **Findings:** Distinguishing a "home address" (`Soft CPU Set`) from a "hard cage"; formalizing 5 contextual routing rules **`Dyn-1..Dyn-5`** (`SessionId > 0`, `BasePriority >= 13`, CLI flags); cross-AI audit filter (accept bug/logic fixes, reject generic averaged advice without live hardware A/B validation).
+
+### Stage 10 (`v14.0-alpha` $\rightarrow$ `v14.0`): 5 Live A/B Experiments — Birth of the "Two-Pole Law, Mirror Energy Coherence & Stream Duality"
+Retiring the artificial empty buffer core (`Core 3` "breakwater" from `v13.6.2`) and aligning the entire silicon die around symmetric separation of the two main poles (`dGPU` ↔ `NVMe`) yielded five decisive A/B experiments:
+1. **A/B Test Step 1 & Step 1B — Video Domain Shift & Client-Directed Pyramid (`0x06` / `0x0E` / `DWM = 782`):**  
+   * *Step 1 (`Hop = 1`):* Shifting `NVIDIA RTX 4060` to `Core 1+2` (`0x06`), `Intel UHD` to `Core 2+3` (`0x0C`), and `DWM` to `780` (`Core 2,3,8,9`) created an airy, spacious stage, but left slight ambiguity from intermediate handoffs across steps.
+   * *Step 1B (Direct Client Corridor & Retiring Empty `Core 3` Buffer):* Expanding `Intel UHD` across all client video cores (`0x0E = Core 1+2+3`) and giving `DWM = 782` (`Core 1,2,3,8,9`, `Eco = Auto`) + `fontdrvhost = 986894` immediately removed softness, tightness, and shimmer, delivering a cohesive, dimensional, natural image.
+2. **A/B Test Step 2 & Step 2-Mirror — Client-Directedness Boundary & Mirrored Peripherals (`Core 4..7`):**  
+   * *Step 2 (Rejected $\rightarrow$ Stop-List #31):* Allowing bursty input bridges (`196672`) onto the `USB xHCI` controller core caused cache contention and micro-jitter. Proved: **client-directed expansion applies strictly from supplier to client for continuous isochronous media streams (Video & Audio), and is forbidden for bursty controllers (`USB`, `Network`, `NVMe`)**.
+   * *Step 2-Mirror (Adopted into `v14.0` Standard):* Flipping the upper four `P`-cores into an inverse energy gradient (`Core 4 = 0x10` `Audio DSP/HDMI` + `audiodg = 12304` $\rightarrow$ `Core 5 = 0x20` `USB xHCI` $\rightarrow$ `Core 6 = 0x40` `Wi-Fi/Ethernet` $\rightarrow$ `Core 7 = 0x80` `Samsung NVMe MSI-X`) brought two quiet, continuous media streams together at the center (`Core 3 ↔ Core 4`) with zero bursty interrupts, while pushing heavy `NVMe` traffic to the far right edge.
+3. **A/B Test Step 3 — Mirrored E-Cluster Asymmetry & `E3` Flip (`196608` / `786432`):**  
+   * Moving heavy shell and game launchers to the inner edge of `E3` (`E3_Left = 196608`, `Core 16–17`, closer to media domains) and isolating tactile input bridges (`TextInputHost`, `AsusHotkey`, `AsusPTPService`, `ShellHost`, `ctfmon`) on a dedicated outer lane (`E3_Right = 786432`, `Core 18–19`, `EcoQoS = Off`) noticeably improved cursor, pen, and window-switching fluidity.
+4. **A/B Test Step 4 — Directed System Drain (`E4` $\rightarrow$ `Core 7 NVMe`):**  
+   * Assigning disk services in `E4_L22` (`SearchIndexer`, `OneDrive`, `OneDrive.Sync.Service`, `RstMwService`) a client-directed mask of **`4194432` (`Core 7 + Core 22`)** alongside **`6291456` (`Core 21 + 22`)** for `WMI/Telemetry` established an opposing drain vector: background disk queues flow straight onto the outer `NVMe` core (`Core 7`), pulling system noise away from the center of the die.
+5. **A/B Test Step 5 & Steps 5B / 6B — Stream Duality Law (`Simplex Output` vs `Duplex Input-Output`):**  
+   * *Steps 5 & 6 (Rejected $\rightarrow$ Stop-List #32–33):* Narrowing the `fontdrvhost` text bridge to `197390` (cutting off `E3_Right` input) made fonts look dry, while releasing `WUDFHost High` (`3080`) and `DAX3API` (`49168`) onto central media cores `Core 3–4` created contention with `DWM` and `audiodg`.
+   * *Steps 5B & 6B (Adopted into `v14.0` Standard):* Separating bridges by physical directionality: the bidirectional text bridge **`fontdrvhost = 986894`** spans both `E3` banks (closing the Human-in-the-Loop ring *keypress $\leftrightarrow$ glyph render $\leftrightarrow$ display*), whereas unidirectional state/control bridges (`igfxEM`, `AsusOSD`, `NVDisplay *Session*` = **`199680`**; `RtkAudUService64 *-background*` = **`245760`**) link only the shell (`E3_Left`) with driver suppliers (`E1_Right / E2_Right`), leaving the `E3_Right` input lane untouched.
+
+### Stage 11 (`v14.0 FINAL` — Final Execution Refinement): `Zero-WMI ServicePid`, `SHA-256 DllHash` & Natural Loop Damping
+1. **Eliminating WMI from the Runtime Loop (`Zero-WMI ServicePid` + `SHA-256 DllHash`):**  
+   Replacing `Get-CimInstance Win32_Service` calls with direct Win32 `OpenSCManager` / `QueryServiceStatusEx` P/Invoke inside `ModernAffinity.dll` plus automatic SHA-256 source-hash verification (`DllHash`) reduced hot routing passes to **`10–11 ms`** with zero `WmiPrvSE.exe` wakeups and zero redundant recompilation.
+2. **Testing `HYP-7A` (Excluding `EventID 65` from Audio Event Trigger — REJECTED $\rightarrow$ Stop-List #35):**  
+   When new `IAudioClient` streams initialize (`EventID 65`), `audiodg.exe` spawns fresh APO worker threads; skipping `CPU Set = 12304` and `EcoQoS = Off` re-confirmation after `EventID 65` degraded soundstage clarity.
+3. **Testing `HYP-7B / HYP-7C` (Batch-Porting the Routing Loop into Native C# at `1–2 ms` — REJECTED $\rightarrow$ Stop-List #36):**  
+   Compressing the entire routing pass into a `1–2 ms` C# syscall burst removed the natural micro-damping of the PowerShell loop, causing visual harshness and reduced depth (`10–11 ms` PowerShell loop with `Zero-WMI ServicePid` is the optimal equilibrium).
+
+---
+
+## 3. Exhaustive Stop-List (Registry of 36 Tested & Rejected Anti-Patterns)
+
+Every item below **has already been tested on live hardware** and rejected due to degradation in frame pacing, scene depth, color fidelity, or OS kernel stability:
+
+1. **Resident Watchers & Daemons (`while ($true)` or `WaitForExit` in RAM):** Even at `0.00% CPU`, holding `~80 MB RAM` and periodic `.NET GC` wakeups blur fine visual micro-detail.
+2. **Global Process Creation Auditing (`Security Event ID 4688`):** Triggers storms of parallel `powershell.exe` and `csc.exe` via `LSASS`, causing cursor micro-stutters.
+3. **Subscribing to `Win32_ProcessStartTrace` (`ETW`):** Forces the kernel to spin up `NT Kernel Logger` inside `WmiPrvSE`, saturating the `Ring Bus` ("heavy image feel").
+4. **File-Based Hybrid Scripts in `C:\ProgramData` & On-the-Fly `Add-Type`:** Creates `EoP` attack surfaces, `csc.exe` compilation noise on every event, and fails on non-English Windows locales (`param2='running'`).
+5. **Aggressive Logon Triggers (`Priority 4 — Normal` at 3s) & Text Filters:** Competes with initial `DWM` and display driver setup during logon.
+6. **Hard Affinity Masks (`IFEO CpuAffinityMask`) on `audiodg.exe` & `dwm.exe`:** Pinches child `APO` threads (`Dolby DAX3`/`Realtek`), narrowing soundstage width and depth.
+7. **Core Affinity Masks on Games, 3D Engines & Browsers (`Chrome`, `Edge`, `Firefox`):** Breaks `Chromium Mojo IPC` synchronization and prevents `Intel Thread Director` from scaling peak workloads.
+8. **Enabling `Windows Auto Color Management (ACM = 1)` on `8-bit + FRC` Panels:** Triggers double quantization (`sRGB → FP16 scRGB → P3`), causing temporal dithering and eye strain.
+9. **Global Core Reservation via `NtSetSystemInformation (Class 175)`:** Returns `0xC0000003` (`STATUS_INVALID_INFO_CLASS`) in user mode.
+10. **Thread Pinning on `csrss.exe`:** Blocked by `Windows Protected Process Light (PPL)` kernel protection.
+11. **Altering `Win32PrioritySeparation` (`36 / 0x24` or `38 / 0x26`):** Fragments time quanta, resets L2 locality, and makes frame delivery feel "nervous" (keep stock `2`).
+12. **Explicit `HighQoS` (`ControlMask = 1, StateMask = 0`) on `dwm` & `fontdrvhost` Bridges:** Interferes with smooth `Intel Thread Director` frequency modulation between frames (keep stock `Auto`).
+13. **Moving System `svchost.exe` (`DPS`, `InventorySvc`, `camsvc`, `whesvc`) to Outer `E4` with `EcoQoS`:** Stretches `ALPC` calls across the `Ring Bus` to `IMC`, muddying color purity.
+14. **Pinning the "Six Keepers" (`StateRepository`, `CryptSvc`, `WlanSvc`, `StorSvc`, `nsi`, `Dnscache`) to E-Cores:** Mutes color saturation and slows down the NDIS network stack.
+15. **Throttling Platform Feedback Nodes (`ipf_uf`, `esrv_svc`, `CompatTelRunner.exe`, `default-browser-agent.exe`) via `IFEO` or E-Cores:** Disrupts the `Thermal Velocity Boost` reaction curve and causes visual "double-vision" jitter.
+16. **Pinning `mfpmp.exe` (`PPL`) or Bluetooth Services (`bthserv`, `BthAvctpSvc` in shared `svchost`):** Blocks shared buffers and breaks hardware media decoder paths.
+17. **Shifting `DWM` into Shared 4 MB L2 Cache with `E4` Background Noise (`15728646` instead of `782`):** Immediately degrades output clarity.
+18. **Capturing System `ctfmon.exe` in `Session 0`:** Interferes with the kernel session (allowed strictly when `SessionId > 0`).
+19. **Lowering `PagePriority` Alongside `IoPriority = 0` or Adding `TiWorker.exe` / `TrustedInstaller.exe`:** Evicts pages from 16 GB RAM and stalls OS servicing.
+20. **Disabling `HAGS` (`HwSchMode = 1`), `DisablePagingExecutive = 1`, or `NtfsMemoryUsage = 2`:** Degrades responsiveness and evicts graphics buffers on 16 GB RAM (keep stock `HAGS = 2`, `0`, `1`).
+21. **Global Timer Coalescing Tweaks (`CoalescingTimerInterval = 32` & `IgnoreTimerResolution`):** Introduces latency inside `WUDFHost` and driver containers.
+22. **Altering `CPMINCORES = 100`, `LatencyHintPerf / EPP`, `IDLERESILIENCY`, or Disabling `Edge StartupBoost`:** Introduces clock instability with zero benefit.
+23. **Third-Party Resident "Optimizers" (`ParkControl`, `ISLC`):** Generate background noise and conflict with `Thread Director`.
+24. **Ignoring `IRQ` Resets After NVIDIA Driver Updates (`Errata COH-1`):** Clean driver installs create a new `PCI\VEN_10DE` instance key with `STOCK` policy, requiring re-running Master and rebooting.
+25. **Kernel Driver Swaps via Vulnerable Loaders (`BYOVD` / Unsigned Drivers):** Compromises kernel integrity and triggers anti-cheat bans (`Native APIs Only`).
+26. **Disabling the Pagefile Completely (`Pagefile = 0`) on 16 GB RAM Systems:** Traps modified pages in RAM, compresses the `Standby List`, and causes continuous `Hard Pagefaults` and NVMe DPC spikes.
+27. **Running Two Kernel Tracers Simultaneously (`LatencyMon + WPA`):** Spawns two competing `NT Kernel Logger` sessions and artificial `500–2000 µs` DPC spikes.
+28. **Co-Locating Input Bridges & `USB xHCI IRQ` on the Same Core:** Causes head-on contention on the input bus; input bridges belong on dedicated `E3_Right` (`786432` = `Core 18–19`), leaving `Core 5` exclusively for `USB IRQ`.
+29. **Hard-Pinning Periodic Agents (`esrv`, `AsusSoftwareManagerAgent`) to `Core 23` & Adding a `300s` Pass:** Forces sensor polling traffic across the entire `Ring Bus` past `DWM` and saturates `E4` L2 cache; restrict them strictly via `IFEO (Idle + IoPriority = 0)` in the free pool (`CpuSet = 0`).
+30. **Relying on `IFEO CpuAffinityMask` in Client Windows 11 (Home/Pro):** Consumer editions ignore `CpuAffinityMask` inside `IFEO PerfOptions` (honoring only `CpuPriorityClass` and `IoPriority`).
+31. **Granting Bursty Input Bridges Client-Directed Access to the `USB xHCI` Controller Core (Step 2 `v14.0-alpha`):** Unlike continuous isochronous media streams (`Video` & `Audio`), `USB` fires bursty `ISR/DPC` interrupts; letting input bridges (`E3`) onto the `USB` core causes cache contention and micro-jitter.
+32. **Narrowing the Bidirectional Text Bridge (`fontdrvhost = 986894`) to a Single `E3` Bank (Step 5 `v14.0-alpha`):** Detaching `fontdrvhost` from the `E3_Right` tactile input lane breaks the Human-in-the-Loop feedback ring during typing; only unidirectional control bridges (`199680` / `245760`) may be narrowed.
+33. **Releasing Media Suppliers (`WUDFHost High`, `DAX3API`, `IntelAudioService`) onto Central Media Cores `Core 3–4` (Step 6 `v14.0-alpha`):** Helper services must stay inside their E-clusters (`3072` / `49152`) without competing against primary executors (`DWM` and `audiodg`) at the central P-core junction.
+34. **Reverting to an Artificial Empty Buffer Core `Core 3` ("Breakwater" from `v13.6.2`):** Rejected; symmetric pole separation (`dGPU` ↔ `NVMe`) and a direct central media junction (`Core 3 ↔ Core 4`) without an empty barrier deliver superior scene cohesion, depth, and naturalness.
+35. **Excluding `EventID 65` (`IAudioClient::Initialize`) from the `Audio/Operational` Trigger (`HYP-7A`):** When new `IAudioClient` sessions initialize, `audiodg.exe` spawns fresh APO worker threads; skipping `CPU Set = 12304` and `EcoQoS = Off` re-confirmation after `EventID 65` degrades soundstage transparency.
+36. **Batch-Porting the Routing Loop into Native C# at `1–2 ms` (`HYP-7B` / `HYP-7C`):** An instantaneous syscall burst of mask changes without the natural micro-damping of the PowerShell loop causes harshness and sharpness (`Zero-WMI ServicePid` with a `10–11 ms` hot pass is the optimal equilibrium).
+
+---
+
+## 4. Live PDH Verification Measurements on `v14.0 FINAL` (10-sec `PdhAddEnglishCounter` Snapshot)
+
+* **Idle Kernel Timer Resolution (`NtQueryTimerResolution`):** **`15.625 ms`** (zero parasitic 0.5 ms timer wakeups).
+* **NVMe Storage Queue (`PhysicalDisk(_Total) -> Current Disk Queue Length`):** average **`0.00`**, peak **`0.00`**.
+* **Hard Page Faults (`Memory -> Page Reads/sec`):** average **`0.89`** (peak `8.91`).
+* **Deferred Procedure Call Distribution (`DPCs Queued/sec`):**
+  * `Core 0` (untouchable foundation near `IMC`): average **`2.08 DPC/sec`** (peak `13.87`).
+  * `Core 1` (User Graphics Domain `GPU`): steady **`15.74 DPC/sec`** (peak `23.77`).
+  * `Core 3` (left bank of Central Media Junction `iGPU / DWM`): average **`0.89 DPC/sec`**, peak **`2.97 DPC/sec`**.
+  * `Core 4` (right bank of Central Media Junction `Audio DSP / audiodg`): average **`23.92 DPC/sec`**.
+  * `Core 5` (exclusive `USB 3.20 xHCI` controller): average **`35.14 DPC/sec`** (peak `59.43`).
+  * `Core 6` (`Intel Wi-Fi 6E AX211` + `Ethernet`): average **`3.56 DPC/sec`** (peak `11.88`).
+  * `Core 7` (Service Pole `Samsung 990 PRO NVMe MSI-X`): average **`0.99 DPC/sec`** (peak `3.96`).

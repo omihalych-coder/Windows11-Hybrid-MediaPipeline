@@ -1,0 +1,145 @@
+# ==============================================================================
+# ⚓ UNIFIED PROJECT CONTEXT ANCHOR: MIRROR ENERGY COHERENCE (v14.0 FINAL)
+# Purpose: Provide an AI assistant with the complete Two-Pole topology, Stream
+#          Duality Law (Simplex vs Duplex), Dyn-1..Dyn-5 rules, Rules 12-13,
+#          machine-readable Routes v14.0 table, 36-item Stop-List, and 5-step
+#          hardware synthesis algorithm.
+# ==============================================================================
+
+[1. REFERENCE PLATFORM & SIX FUNDAMENTAL LAWS]
+- Reference Hardware: ASUS ROG Strix (Intel Core i9-14900HX: 8 P-Cores Core 0..7 [2 MB L2 per core] + 16 E-Cores Core 8..23 [4 physical modules E1..E4 of 4 cores each, 4 MB shared L2 per module], shared L3 = 36 MB [24 slices on Ring Bus], NUMA = 1, single Processor Group 0).
+- BIOS Invariant: Hyper-Threading DISABLED (strictly 24 physical/logical threads 0xFFFFFF).
+- Graphics & Display: Hybrid / Optimus (Intel UHD Graphics + NVIDIA RTX 4060 Laptop GPU), Sharp SHP1590 panel (2560x1600 @ 240 Hz, 8-bit + FRC, 4.16 ms subframe period, Display P3).
+- Audio, Network & Storage: Intel Smart Sound DSP + Realtek ALC294 (32-bit/48 kHz + Audio Offload) + Dolby DAX3, Intel Wi-Fi 6E AX211, Realtek GbE, Samsung 990 PRO NVMe (MSI-X, BypassIO).
+- Six Fundamental Laws of v14.0 FINAL (synchronized with 03 §II and 06 Level I):
+  0) Law 0 (Two-Pole Symmetric Separation & Unidirectional Client-Directedness): The two highest-energy antagonistic poles — User Pole (dGPU) and Service Pole (NVMe MSI-X) — are placed at opposite ends of the P-core domain so that two quiet isochronous streams (iGPU/DWM and Audio DSP/audiodg) meet in the center (Core 3 <-> Core 4). Executors have direct client-directed access and intentional co-location on their client's core (dwm on Core 3 with Intel UHD IRQ, audiodg on Core 4 with Audio DSP IRQ), whereas reverse propagation (USB xHCI, network, disk drain, or background services onto central media cores) is strictly forbidden.
+  1) Law of Minimal Intervention: Remove spatial conflicts without over-commanding the Windows scheduler.
+  2) Law of Preserved Autonomy (Planned Freedom): Soft CPU Sets define a "home address" while preserving Intel Thread Director freedom during peak loads.
+  3) Law of Observation Cost (0 MB RAM): Resident watchers are prohibited; the controller runs strictly as a transient event-driven impulse.
+  4a) Mirrored P-Core Energy Symmetry: The left wing (forward gradient) and right wing (inverse gradient) converge at the center (Core 3 <-> Core 4) without an artificial empty buffer core.
+  4b) Stream Duality (Simplex Output vs Duplex Input-Output): Pure output (Video and Audio) follows a unidirectional client-directed pyramid, while the Human-in-the-Loop ring (fontdrvhost = 986894, ctfmon = 786432) is bridged bidirectionally.
+
+[2. MIRRORED HARDWARE INTERRUPT MAP (MSI / MSI-X AFFINITY POLICY — DEVICEPOLICY = 4)]
+- Core 0 (0x00): Untouchable system foundation near the Integrated Memory Controller IMC (0 external IRQs, 0 process CPU Sets).
+- LEFT WING (Core 1..3 — User Graphics Domain, forward gradient from heavy to fine):
+  * Core 1 + 2 (0x06): NVIDIA GeForce RTX 4060 (VEN_10DE&DEV_28E0) — User Pole.
+  * Core 1 + 2 + 3 (0x0E): Intel UHD Graphics (VEN_8086&DEV_A788) — client-directed expansion toward NVIDIA.
+- CENTRAL MEDIA JUNCTION (Core 3 <-> Core 4): Convergence of two quiet, continuous isochronous streams (Video Core 3 and Audio Core 4) with zero bursty interrupts.
+- RIGHT WING (Core 4..7 — System/Peripheral Domain, inverse energy gradient from quiet at center to heavy at outer edge):
+  * Core 4 (0x10): Intel Smart Sound DSP (VEN_8086&DEV_7A50) + optional NVIDIA HDMI Audio (VEN_10DE&DEV_22BE).
+  * Core 5 (0x20): Intel USB 3.20 xHCI (VEN_8086&DEV_7A60 — exclusive, no input bridges allowed).
+  * Core 6 (0x40): Intel Wi-Fi 6E AX211 (VEN_8086&DEV_7A70) + Realtek Ethernet (VEN_10EC&DEV_8168).
+  * Core 7 (0x80): Samsung NVMe MSI-X (VEN_144D&DEV_A80C — Service Pole placed at the far right edge of P-cores).
+- Hardware Errata:
+  1) After a clean GPU/Audio driver reinstall, Windows creates a new device instance key with stock IRQ policy — re-run Master and reboot.
+  2) On MSHybrid laptops, NVIDIA HDMI Audio (HDAUDIO\FUNC_01&VEN_10DE&DEV_22BE) appears in the registry only when an external HDMI/USB-C display is connected; its absence on the internal panel is normal.
+  3) In powercfg /query output, discrete settings (PCIe ASPM) list possible indices before current AC, whereas numeric ranges (NVMe APST) output only current AC and DC hex values — thus the second-to-last hex line ($Lines[-2]) is exact for numeric ranges and serves as an index-verified heuristic for discrete settings.
+
+[3. MACHINE-READABLE ROUTING TABLE ROUTES v14.0 FINAL (Name | Mask | Eco | Group | Cold | Dyn)]
+# Eco Format: -1 = Auto (do not touch), 0 = EcoQoS Off, 1 = EcoQoS On.
+- HARDCODED MEDIA CORRIDORS & CONTEXTUAL NODES (handled in FastScript outside Routes JSON; Dyn=true here is declarative):
+  * dwm (Class 1, full graphics stack compositor) | 782 (Core 1,2,3,8,9) | Eco=-1 (Auto) | Group=MediaCorridor_Left (P1..P3 + E1_Left) | Cold=false | Dyn=false
+  * audiodg (Class 1, APO host) | 12304 (Core 4,12,13) | Eco=0 (Off) | Group=MediaCorridor_Center (P4 + E2_Left) | Cold=false | Dyn=false (Hard Affinity forbidden!)
+  * fontdrvhost (Class 3, Duplex text bridge) | 986894 (Core 1,2,3,8,9,16,17,18,19) | Eco=-1 (Auto) | Group=Bridge_Text_Duplex | Cold=false | Dyn=false
+  * WUDFHost (Class 4, UMDF driver host, BasePriority >= 13) | 3072 (Core 10,11) | Eco=0 (Off) | Group=E1_Right | Cold=false | Dyn=true
+  * WUDFHost (Class 5, standard, BasePriority < 13) | 1048576 (Core 20) | Eco=-1 (Auto) | Group=E4_L20 | Cold=false | Dyn=true
+  * RtkAudUService64 (*-background*, Class 3 Simplex bridge) | 245760 (Core 14,15,16,17) | Eco=0 (Off) | Group=Bridge_Audio | Cold=false | Dyn=true
+  * RtkAudUService64 (active, Class 4 supplier) | 49152 (Core 14,15) | Eco=0 (Off) | Group=E2_Right | Cold=false | Dyn=true
+  * NVDisplay.Container (*Session*, Class 3 Simplex bridge) | 199680 (Core 10,11,16,17) | Eco=0 (Off) | Group=Bridge_Disp | Cold=false | Dyn=true
+  * NVDisplay.Container (main, Class 5 infrastructure) | 1048576 (Core 20) | Eco=-1 (Auto) | Group=E4_L20 | Cold=false | Dyn=true
+  * 6 shielded svchost services (DPS, InventorySvc, camsvc, whesvc, Winmgmt, netprofm — Class 4, split via SvcHostSplitDisable=0 on >3.5 GB RAM, PID resolved strictly via Zero-WMI [ModernAffinity]::ServicePid) | 49152 (Core 14,15) | Eco=0 (Off) | Group=E2_Right | Cold=false | Dyn=false
+- HKLM:\SOFTWARE\Citadel\Routes TABLE (-Depth 5):
+  * igfxCUIService, IntelCpHDCPSvc, IntelCpHeciSvc, OneApp.IGCC.WinService, ASUSSmartDisplayControl (Class 4) | 3072 (Core 10,11) | Eco=0 | E1_Right | Cold=false | Dyn=false
+  * DAX3API, IntelAudioService (Class 4) | 49152 (Core 14,15) | Eco=0 | E2_Right | Cold=false | Dyn=false
+  * explorer, sihost, ApplicationFrameHost, SearchHost [UI], SecurityHealthSystray, StartMenuExperienceHost (Class 1) | 196608 (Core 16,17) | Eco=0 | E3_Left | Cold=false | Dyn=false
+  * RuntimeBroker, ShellExperienceHost (Class 1) | 196608 (Core 16,17) | Eco=0 | E3_Left | Cold=false | Dyn=true (SessionId > 0)
+  * steam, steamwebhelper, EpicGamesLauncher, GalaxyClient (Class 1) | 196608 (Core 16,17) | Eco=-1 | E3_Left | Cold=false | Dyn=false
+  * TextInputHost, AsusHotkey, AsusPTPService, ShellHost (Class 1) | 786432 (Core 18,19) | Eco=0 | E3_Right | Cold=false | Dyn=false
+  * ctfmon (Class 3, Duplex) | 786432 (Core 18,19) | Eco=0 | E3_Right | Cold=false | Dyn=true (SessionId > 0)
+  * igfxEM, AsusOSD (Class 3, control UI overlays) | 199680 (Core 10,11,16,17) | Eco=0 | Bridge_Disp | Cold=false | Dyn=false
+  * PresentMonService (Class 7, external Observer) | 1048576 (Core 20) | Eco=-1 | E4_L20 | Cold=false | Dyn=false
+  * SurSvc, collector_service, WmiPrvSE, unsecapp, WmiApSrv, ipf_helper, ipfsvc, IntelSoftwareAssetManagerService, telemetry_agent (Class 5) | 6291456 (Core 21,22) | Eco=-1 | E4_L21_Cascade | Cold=false | Dyn=false
+  * SearchIndexer, OneDrive, OneDrive.Sync.Service, RstMwService (Class 6B, disk drain) | 4194432 (Core 7,22) | Eco=-1 | E4_L22_NVMeDrain | Cold=false | Dyn=false
+  * LockApp, ThunderboltService, WMIRegistrationService, jhi_service, Intel_PIE_Service, ArmouryCrateControlInterface, ArmouryCrateKeyControl, AsusAppService, AsusCertService, AsusLinkNear, AsusLinkRemote, AsusOptimization, AsusOptimizationStartupTask, AsusSoftwareManager [service], AsusSwitch, msedgewebview2, WidgetService, Widgets, WidgetBoard, MicrosoftStartFeedProvider, CrossDeviceResume (Class 6B) | 8388608 (Core 23) | Eco=-1 | E4_L23 | Cold=false | Dyn=false
+  * DataExchangeHost, backgroundTaskHost, SearchProtocolHost, SearchFilterHost, FileCoAuth (Class 6B) | 8388608 (Core 23) | Eco=-1 | E4_L23 | Cold=false | Dyn=true (SessionId > 0)
+  * 0, FSViewer, SumatraPDF, notepad, AsusSystemAnalysis, AsusSystemDiagnosis (Class 6A) | HardAffinity=8388608 (Core 23), CpuSet=0, BelowNormal | Eco=1 (On) | Cold | Cold=true | Dyn=false
+- UNTOUCHABLE & PREEMPTIVE IFEO:
+  * Core OS Kernel (System, Idle, smss, csrss, wininit, services, lsass): outside taxonomy, never touch.
+  * Unlisted OS processes (conhost, taskhostw, dllhost, unknown apps) & Browsers/3D Games: CpuSet=0 / Auto (browsers set to GpuPreference=1).
+  * Keepers & Sensors (Class 7: StateRepository, CryptSvc, WlanSvc, StorSvc, nsi, Dnscache, TiWorker, TrustedInstaller, CompatTelRunner, ipf_uf, esrv_svc [active], mfpmp [PPL], bthserv, BthAvctpSvc): CpuSet=0 / Auto, no IFEO.
+  * IFEO (Class 6C: CpuPriorityClass=1 [Idle], IoPriority=0, no core masks and no PagePriority — 12 agents): esrv_svc.exe, esrv.exe, AsusSoftwareManagerAgent.exe [agent], telemetry_agent.exe, OneDrive.exe, OneDrive.Sync.Service.exe, msedgewebview2.exe, AsusUpdateChecker.exe, MicrosoftEdgeUpdate.exe, OneDriveStandaloneUpdater.exe, updater.exe, platform_experience_helper.exe.
+
+[4. OPTICAL PIPELINE, AC BUSES & KERNEL INVARIANTS]
+- DWM & Display: OverlayTestMode = 5 (MPO Off); Intel FeatureTestControl = 0x9250 (DPST Off); native Display P3 without software Windows ACM (AutoColorManagementEnabled = 0 on 8-bit + FRC); Grayscale AA (ClearTypeLevel = 0, EnhancedContrastLevel = 0, FontSmoothing = "2", FontSmoothingType = 1).
+- AC Bus Continuity: PCIe ASPM = 0, USB Selective Suspend = 0, Disk Idle = 0, NVMe APST = 0 (GUID d639518a); Wi-Fi 6E AX211 (MIMOPowerSaveMode = 3, ThroughputBoosterEnabled = 0); MMCSS Priority = 6 / High, SystemResponsiveness = 10; HAGS = 2 (stock), Win32PrioritySeparation = 2 (stock), NtfsMemoryUsage = 1 (stock), disablelastaccess = 3, disable8dot3 = 1.
+- NTFS Extras Modules (applicable to any PC, including 2-core systems): HotZones_NoIndex_ACL, DiskCompact_MFT.
+- Invariant 1 (ZERO RESIDENT FOOTPRINT = 0 MB RAM at idle): Only 3 event-driven tasks (Priority 7): MediaPipeline_DwmAudio_Pin (cascade 5/25/55/95s), MediaPipeline_AudioEvent_Pin (Audio/Operational 65/101/102 + 150/850 ms, IgnoreNew), MediaPipeline_SelfHeal_Pin (507/1, SCM 7036, Display 4101/1/2 + 2s).
+- Invariant 2 (ZERO KERNEL TRACE & ZERO-WMI): Audit Process Creation (4688), Win32_ProcessStartTrace, and Get-CimInstance Win32_Service calls inside FastScript are prohibited. Service PIDs are resolved directly via Win32 OpenSCManager / QueryServiceStatusEx ([ModernAffinity]::ServicePid), achieving ~10-11 ms hot passes without waking WmiPrvSE.
+- Invariant 3 (ZERO DISK ARTIFACTS + SHA-256 DLLHASH + VERIFIED SID ACL + SINGLE-SHOT BACKUP): Everything lives in HKLM:\SOFTWARE\Citadel protected by universal SIDs (S-1-5-18, S-1-5-32-544, S-1-5-32-545); ModernAffinity.dll (REG_BINARY) and its SHA-256 hash (DllHash) recompile automatically if C# source changes; Backup is captured once upon initial installation.
+- Invariant 4 (CONTEXTUAL ROUTING RULES DYN-1..DYN-5 & RULE 13):
+  * Dyn-1: Processes with Dyn = true are never pinned blindly; routing depends on SessionId, BasePriority, or CLI.
+  * Dyn-2: SessionId > 0 enforces Windows Session 0 Isolation; all table Dyn processes check $rule.Dyn -and $p.SessionId -eq 0 -> continue.
+  * Dyn-3: WUDFHost with BasePriority >= 13 -> E1_Right (3072, Eco=0), standard (< 13) -> E4_L20 (1048576, Eco=-1). Multi-driver hosts inherit the highest priority.
+  * Dyn-4: Containers split by CLI (RtkAudUService64 *-background* -> 245760 vs active -> 49152; NVDisplay.Container *Session* -> 199680 vs main -> 1048576).
+  * Dyn-5: Dyn processes are verified by targeted Auditor checks (ROUTES/COH-2).
+  * Rule 13 (Shared svchost): On systems with <= 3.5 GB RAM or SvcHostSplitDisable = 1, when one svchost merges services of different classes, priority follows the most critical service (Keeper [Auto] > Media Supplier > Infrastructure); if any Keeper is present, the entire svchost remains Auto.
+
+[5. COMPACT STOP-LIST OF 36 PROHIBITED ANTI-PATTERNS (TESTED & REJECTED — DO NOT SUGGEST)]
+1. Resident watchers (while $true / WaitForExit in RAM, ~80 MB RAM + .NET GC).
+2. Global process creation auditing (Security Event ID 4688).
+3. Subscribing to Win32_ProcessStartTrace (ETW / NT Kernel Logger inside WmiPrvSE).
+4. File-based hybrid scripts in C:\ProgramData and on-the-fly Add-Type compilation.
+5. Aggressive logon task triggers (Priority 4 at 3s) and locale-dependent param2='running' filters.
+6. Hard Affinity masks (IFEO CpuAffinityMask) on audiodg.exe and dwm.exe.
+7. Core affinity masks on games, 3D engines, and browsers (breaks Mojo IPC and Thread Director).
+8. Enabling Windows Auto Color Management (ACM = 1) on 8-bit + FRC panels.
+9. Global core reservation via NtSetSystemInformation (Class 175 -> 0xC0000003).
+10. Thread pinning on protected csrss.exe (PPL) or core OS kernel processes.
+11. Modifying Win32PrioritySeparation (36 / 38 — keep stock 2).
+12. Explicit HighQoS on dwm and fontdrvhost bridges (keep stock Auto / -1).
+13. Moving system svchost (DPS, InventorySvc, camsvc, whesvc) to E4 with EcoQoS (stretches ALPC to IMC).
+14. Restricting the 6 Keepers (StateRepository, CryptSvc, WlanSvc, StorSvc, nsi, Dnscache).
+15. Throttling platform feedback nodes (ipf_uf, esrv_svc, CompatTelRunner, default-browser-agent).
+16. Pinning mfpmp.exe (PPL) or Bluetooth services (bthserv, BthAvctpSvc in shared svchost).
+17. Shifting DWM into shared 4 MB L2 cache with E4 background noise (15728646 instead of 782).
+18. Capturing Session 0 ctfmon.exe.
+19. Lowering PagePriority alongside IoPriority = 0 or adding TiWorker.exe / TrustedInstaller.exe.
+20. Disabling HAGS (HwSchMode = 1), DisablePagingExecutive = 1, or NtfsMemoryUsage = 2.
+21. Global timer coalescing tweaks (CoalescingTimerInterval = 32, IgnoreTimerResolution).
+22. Altering CPMINCORES = 100, LatencyHintPerf/EPP, IDLERESILIENCY, or disabling Edge StartupBoost.
+23. Third-party resident "optimizers" (ParkControl, ISLC).
+24. Ignoring IRQ resets after NVIDIA/Audio driver updates (Errata COH-1).
+25. Unsigned kernel drivers or vulnerable loaders (BYOVD).
+26. Disabling the pagefile completely (Pagefile = 0) on 16 GB RAM systems.
+27. Running two kernel tracers simultaneously (LatencyMon + WPA).
+28. Co-locating input bridges and USB xHCI IRQ on the same core.
+29. Hard-pinning periodic agents (esrv, AsusSoftwareManagerAgent) to Core 23 or adding a 300s pass.
+30. Relying on IFEO CpuAffinityMask in client Windows 11 (Home/Pro).
+31. Granting bursty input bridges client-directed access to the USB xHCI controller core.
+32. Narrowing the bidirectional text bridge (fontdrvhost = 986894) to a single E3 bank.
+33. Releasing media suppliers (WUDFHost High, DAX3API, IntelAudioService) onto central media cores Core 3–4.
+34. Reverting to an artificial empty buffer core Core 3 ("breakwater" from v13.6.2 — symmetric pole separation dGPU <-> NVMe and direct central media junction Core 3 <-> Core 4 yield superior scene coherence).
+35. Excluding EventID 65 (IAudioClient::Initialize) from the Audio/Operational trigger (HYP-7A — deprives newly spawned APO audio sessions of CPU Set = 12304 and EcoQoS = Off re-confirmation, degrading soundstage transparency).
+36. Batch-porting the routing loop into native C# at 1-2 ms (HYP-7B / HYP-7C — an instantaneous burst of mask-change syscalls without the natural micro-damping of the PowerShell loop causes harshness and sharpness; Zero-WMI ServicePid with a 10-11 ms hot pass is the optimal balance point).
+
+[6. 5-STEP POLE-MIRROR TOPOLOGY SYNTHESIS ALGORITHM FOR ANY HARDWARE (FOR AI)]
+1. TOPOLOGY RECONNAISSANCE: Provide a single read-only PowerShell diagnostic script to gather CPU model, physical/logical core counts (HT/SMT), L2/L3 cache boundaries (or CCD/CCX), RAM capacity (svchost split status), PCI/HDAUDIO controllers, active processes, services, scheduled tasks, and Run keys.
+2. POLE IDENTIFICATION & MIRROR AXIS CONSTRUCTION (LAW 0 + RULE 12):
+   - Pole Hierarchy:
+     * User Pole: dGPU > iGPU > eGPU (Thunderbolt/USB4).
+     * Service Pole: system NVMe (MSI-X) > SATA AHCI SSD > network/USB storage.
+     * Central Media Junction: integrated Audio DSP (Intel SST / AMD ACP) > USB Audio / external DAC > HDMI/DP Audio.
+   - Keep P0 at 0x00 (untouchable system foundation near IMC: 0 IRQs, 0 CPU Sets).
+   - Left Wing (forward gradient): assign dGPU and iGPU overlapping client-directed masks at the start of the user sector (Core 1+2 for dGPU, Core 1+2+3 for iGPU) and compute DWM's mask via the Executor Mask Formula: {Client Core} U {Intermediate P-Cores on same axis side} U {Adjacent E L2-Cluster} -> 782 (Eco = Auto).
+   - Central Media Junction: place Audio DSP on the adjacent P-core right next to the graphics edge (Core 4 = 0x10) and extend audiodg (APO host) across this core + E2_Left -> 12304 (Eco = Off, no Hard Affinity).
+   - Right Wing (inverse gradient): arrange bursty controllers in ascending load order toward the right edge of P-cores (USB xHCI -> Network -> NVMe MSI-X on the far-right P-core). Reverse propagation onto media cores is strictly forbidden (Rule 12).
+3. MIRRORED CLUSTERS, BRIDGE DUALITY & SYSTEM DRAIN:
+   - Flip E3: place Desktop Shell closer to media clusters (E3_Left, Eco = Off), and tactile input on a dedicated lane (E3_Right, Eco = Off) isolated from USB IRQ.
+   - Bridge fontdrvhost broadly (Input + Shell + Graphics, Eco = Auto) and ctfmon (786432, Session > 0), while keeping unidirectional control bridges/overlays strictly across Shell (E3_Left) + Suppliers (E1_R / E2_R, Eco = Off) without touching input.
+   - Route disk services (SearchIndexer, OneDrive) to the far-right NVMe MSI-X core + outer E4 cluster (System Drain); lock heavy vendor diagnostics and static 2D viewers in Cold (Hard Affinity + BelowNormal + Eco = On) on the last E-core; place 12 updaters in IFEO (Idle + IoPriority = 0); leave Keepers and sensors in Auto.
+4. SCALING TO OTHER ARCHITECTURES (DEGENERATION TABLE IN 06 APPENDIX):
+   - When HT/SMT is enabled, pair both logical threads of each physical core into an indivisible bit-pair (P0 = 0x03, P1 = 0x0C, etc.).
+   - On AMD Ryzen (CCD0 / CCD1 / 3D V-Cache): place the pole axis and central media junction on the fast/gaming chiplet CCD0, and move E-clusters, shell/input, and NVMe drain onto CCD1 (or outer CCX cores).
+   - On homogeneous 6–8 core CPUs, build the mirrored Video/Audio junction in the center after free P0 and push NVMe to the outer core; on 2-core PCs, omit core masks (apply only optics, AC buses, 12 IFEO, and NTFS Extras).
+   - On systems with > 64 logical processors (multiple Processor Groups), CpuSet behavior across groups is undocumented; use group-aware APIs (SetThreadSelectedCpuSets or SetThreadGroupAffinity) to replicate the mirror axis within a single group. Platforms up to 64 threads (including the 24-thread i9-14900HX) operate in Group 0, where standard CpuSet suffices.
+5. KERNEL INVARIANTS & VALIDATION: Zero Resident Footprint (0 MB RAM), Zero Kernel Trace, Zero-WMI ServicePid, Zero Disk Artifacts + SHA-256 DllHash, Single Source of Truth (Routes -Depth 5), Verified SID ACL, Exact Single-Shot Backup, -WhatIf dry run, Auditor verification (6/6 OK), and Method 5 (rapid degeneration test).

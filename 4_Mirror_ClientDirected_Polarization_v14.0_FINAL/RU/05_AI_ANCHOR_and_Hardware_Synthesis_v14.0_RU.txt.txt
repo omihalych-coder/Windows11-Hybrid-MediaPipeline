@@ -1,0 +1,144 @@
+# ==============================================================================
+# ⚓ ЕДИНЫЙ КОНТЕКСТНЫЙ ЯКОРЬ ПРОЕКТА: ЗЕРКАЛЬНАЯ ЭНЕРГЕТИЧЕСКАЯ КОГЕРЕНТНОСТЬ (v14.0 FINAL)
+# Назначение: Дать ИИ-ассистенту полную топологию двух полюсов, закон дуальности потоков
+#             (Simplex vs Duplex), правила Dyn-1..Dyn-5, Правила 12-13, машиночитаемую
+#             таблицу Routes v14.0, Стоп-лист из 36 запретов и 5-шаговый алгоритм синтеза.
+# ==============================================================================
+
+[1. ЭТАЛОННАЯ ПЛАТФОРМА И ШЕСТЬ ФУНДАМЕНТАЛЬНЫХ ЗАКОНОВ]
+- Эталон: ASUS ROG Strix (Intel Core i9-14900HX: 8 P-Cores Core 0..7 [по 2 МБ L2 на ядро] + 16 E-Cores Core 8..23 [4 физических модуля E1..E4 по 4 ядра, общий кэш 4 МБ L2 на модуль], общий L3 = 36 МБ [24 слайса на кольцевой шине Ring Bus], NUMA = 1, единая группа процессоров 0).
+- Инвариант BIOS: Hyper-Threading ОТКЛЮЧЁН (строго 24 физических/логических потока 0xFFFFFF).
+- Графика и матрица: Hybrid / Optimus (Intel UHD Graphics + NVIDIA RTX 4060 Laptop GPU), матрица Sharp SHP1590 (2560x1600 @ 240 Гц, 8-bit + FRC, период субкадра 4.16 мс, Display P3).
+- Звук, сеть и накопитель: Intel Smart Sound DSP + Realtek ALC294 (32-bit/48 kHz + Audio Offload) + Dolby DAX3, Intel Wi-Fi 6E AX211, Realtek GbE, Samsung 990 PRO NVMe (MSI-X, BypassIO).
+- Шесть фундаментальных законов v14.0 FINAL (синхронно с 03 §II и 06 Ур. I):
+  0) Закон 0 (Двух полюсов, симметричного разнесения и односторонней клиентонаправленности): Два главных энергоёмких полюса — пользовательский (dGPU) и обслуживающий (NVMe MSI-X) — разнесены на противоположные края P-ядер, чтобы в центре (Core 3 <-> Core 4) встретились два тихих изохронных потока (iGPU/DWM и Audio DSP/audiodg). Исполнители имеют право сквозного доступа к клиенту и осознанной солокации на его ядре (dwm на Core 3 с Intel UHD IRQ, audiodg на Core 4 с Audio DSP IRQ), но обратное распространение (USB xHCI, сеть, дренаж или службы на центральные медиа-ядра) строго запрещено.
+  1) Закон минимального вмешательства: убирать пространственные конфликты, не приказывая планировщику без нужды.
+  2) Закон сохранения автономии (Planned Freedom): мягкий CPU Set задаёт «домашний адрес», сохраняя свободу Thread Director на пике нагрузки.
+  3) Закон стоимости наблюдения (0 МБ RAM): резидентные наблюдатели запрещены; контролёр работает только как эпизодический импульс.
+  4a) Зеркальная энергетическая симметрия P-ядер: левое крыло (прямой градиент) и правое крыло (обратный градиент) сходятся в центре (Core 3 <-> Core 4) без искусственного пустого «волнореза».
+  4b) Дуальность потоков (Simplex Output vs Duplex Input-Output): чистый вывод (Видео и Звук) строится по сквозной клиентонаправленной пирамиде, а контур «Ввод <-> Вывод» (fontdrvhost = 986894, ctfmon = 786432) замыкается двусторонним мостом.
+
+[2. ЗЕРКАЛЬНАЯ КАРТА АППАРАТНЫХ ПРЕРЫВАНИЙ (MSI / MSI-X AFFINITY POLICY — DEVICEPOLICY = 4)]
+- Core 0 (0x00): Неприкосновенный системный фундамент у контроллера памяти IMC (0 внешних IRQ, 0 CPU Sets процессов).
+- ЛЕВОЕ КРЫЛО (Core 1..3 — Пользовательский графический домен, прямой градиент от мощного к тонкому):
+  * Core 1 + 2 (0x06): NVIDIA GeForce RTX 4060 (VEN_10DE&DEV_28E0) — пользовательский полюс.
+  * Core 1 + 2 + 3 (0x0E): Intel UHD Graphics (VEN_8086&DEV_A788) — сквозное расширение к клиенту NVIDIA.
+- ЦЕНТРАЛЬНЫЙ МЕДИА-СТЫК (Core 3 <-> Core 4): Встреча двух тихих, непрерывных изохронных потоков (Видео Core 3 и Звук Core 4) при полном отсутствии взрывных импульсов.
+- ПРАВОЕ КРЫЛО (Core 4..7 — Системно-периферийный домен, обратный энергетический градиент от тихого в центре к тяжёлому на краю):
+  * Core 4 (0x10): Intel Smart Sound DSP (VEN_8086&DEV_7A50) + опционально NVIDIA HDMI Audio (VEN_10DE&DEV_22BE).
+  * Core 5 (0x20): Intel USB 3.20 xHCI (VEN_8086&DEV_7A60 — монопольно, без допуска мостов ввода!).
+  * Core 6 (0x40): Intel Wi-Fi 6E AX211 (VEN_8086&DEV_7A70) + Realtek Ethernet (VEN_10EC&DEV_8168).
+  * Core 7 (0x80): Samsung NVMe MSI-X (VEN_144D&DEV_A80C — обслуживающий полюс вынесен на правый край P-ядер).
+- Аппаратные Errata:
+  1) После чистой переустановки драйвера GPU/Audio Windows создаёт новый ключ экземпляра устройства со стоковой политикой IRQ — повторно запустите Мастер и перезагрузите ПК.
+  2) На ноутбуках MSHybrid устройство NVIDIA HDMI Audio (HDAUDIO\FUNC_01&VEN_10DE&DEV_22BE) присутствует в реестре только при физически подключённом внешнем мониторе по HDMI/USB-C; его отсутствие при работе от экрана ноутбука — норма.
+  3) В выводе powercfg /query дискретные настройки (PCIe ASPM) выводят список возможных индексов перед текущим AC, а числовые диапазоны (NVMe APST) выводят только текущие значения AC и DC — поэтому предпоследняя hex-строка ($Lines[-2]) для числовых диапазонов всегда точна, а для дискретных настроек служит эвристикой, требующей проверки индекса.
+
+[3. МАШИНОЧИТАЕМАЯ ТАБЛИЦА МАРШРУТИЗАЦИИ ROUTES v14.0 FINAL (Name | Mask | Eco | Group | Cold | Dyn)]
+# Формат Eco: -1 = Auto (не трогать), 0 = EcoQoS Off, 1 = EcoQoS On.
+- ХАРДКОДНЫЕ МЕДИА-КОРИДОРЫ И КОНТЕКСТНЫЕ УЗЛЫ (вне таблицы Routes — обрабатываются в FastScript; Dyn=true здесь декларативная пометка):
+  * dwm (Класс 1, композитор всего графического стека) | 782 (Core 1,2,3,8,9) | Eco=-1 (Auto) | Group=MediaCorridor_Left (P1..P3 + E1_Left) | Cold=false | Dyn=false
+  * audiodg (Класс 1, хост APO) | 12304 (Core 4,12,13) | Eco=0 (Off) | Group=MediaCorridor_Center (P4 + E2_Left) | Cold=false | Dyn=false (запрещён Hard Affinity!)
+  * fontdrvhost (Класс 3, мост текста Duplex) | 986894 (Core 1,2,3,8,9,16,17,18,19) | Eco=-1 (Auto) | Group=Bridge_Text_Duplex | Cold=false | Dyn=false
+  * WUDFHost (Класс 4, хост UMDF-драйверов, BasePriority >= 13) | 3072 (Core 10,11) | Eco=0 (Off) | Group=E1_Right | Cold=false | Dyn=true
+  * WUDFHost (Класс 5, стандартный, BasePriority < 13) | 1048576 (Core 20) | Eco=-1 (Auto) | Group=E4_L20 | Cold=false | Dyn=true
+  * RtkAudUService64 (*-background*, Класс 3 мост Simplex) | 245760 (Core 14,15,16,17) | Eco=0 (Off) | Group=Bridge_Audio | Cold=false | Dyn=true
+  * RtkAudUService64 (активный, Класс 4 поставщик) | 49152 (Core 14,15) | Eco=0 (Off) | Group=E2_Right | Cold=false | Dyn=true
+  * NVDisplay.Container (*Session*, Класс 3 мост Simplex) | 199680 (Core 10,11,16,17) | Eco=0 (Off) | Group=Bridge_Disp | Cold=false | Dyn=true
+  * NVDisplay.Container (основной, Класс 5 инфраструктура) | 1048576 (Core 20) | Eco=-1 (Auto) | Group=E4_L20 | Cold=false | Dyn=true
+  * 6 экранированных служб svchost (DPS, InventorySvc, camsvc, whesvc, Winmgmt, netprofm — Класс 4, результат SvcHostSplitDisable=0 при >3.5 ГБ RAM, извлечение PID строго через Zero-WMI [ModernAffinity]::ServicePid) | 49152 (Core 14,15) | Eco=0 (Off) | Group=E2_Right | Cold=false | Dyn=false
+- ТАБЛИЦА HKLM:\SOFTWARE\Citadel\Routes (-Depth 5):
+  * igfxCUIService, IntelCpHDCPSvc, IntelCpHeciSvc, OneApp.IGCC.WinService, ASUSSmartDisplayControl (Класс 4) | 3072 (Core 10,11) | Eco=0 | E1_Right | Cold=false | Dyn=false
+  * DAX3API, IntelAudioService (Класс 4) | 49152 (Core 14,15) | Eco=0 | E2_Right | Cold=false | Dyn=false
+  * explorer, sihost, ApplicationFrameHost, SearchHost [UI], SecurityHealthSystray, StartMenuExperienceHost (Класс 1) | 196608 (Core 16,17) | Eco=0 | E3_Left | Cold=false | Dyn=false
+  * RuntimeBroker, ShellExperienceHost (Класс 1) | 196608 (Core 16,17) | Eco=0 | E3_Left | Cold=false | Dyn=true (SessionId > 0)
+  * steam, steamwebhelper, EpicGamesLauncher, GalaxyClient (Класс 1) | 196608 (Core 16,17) | Eco=-1 | E3_Left | Cold=false | Dyn=false
+  * TextInputHost, AsusHotkey, AsusPTPService, ShellHost (Класс 1) | 786432 (Core 18,19) | Eco=0 | E3_Right | Cold=false | Dyn=false
+  * ctfmon (Класс 3, Duplex) | 786432 (Core 18,19) | Eco=0 | E3_Right | Cold=false | Dyn=true (SessionId > 0)
+  * igfxEM, AsusOSD (Класс 3, контрольные UI-оверлеи) | 199680 (Core 10,11,16,17) | Eco=0 | Bridge_Disp | Cold=false | Dyn=false
+  * PresentMonService (Класс 7, внешний Observer) | 1048576 (Core 20) | Eco=-1 | E4_L20 | Cold=false | Dyn=false
+  * SurSvc, collector_service, WmiPrvSE, unsecapp, WmiApSrv, ipf_helper, ipfsvc, IntelSoftwareAssetManagerService, telemetry_agent (Класс 5) | 6291456 (Core 21,22) | Eco=-1 | E4_L21_Cascade | Cold=false | Dyn=false
+  * SearchIndexer, OneDrive, OneDrive.Sync.Service, RstMwService (Класс 6B, дренаж диска) | 4194432 (Core 7,22) | Eco=-1 | E4_L22_NVMeDrain | Cold=false | Dyn=false
+  * LockApp, ThunderboltService, WMIRegistrationService, jhi_service, Intel_PIE_Service, ArmouryCrateControlInterface, ArmouryCrateKeyControl, AsusAppService, AsusCertService, AsusLinkNear, AsusLinkRemote, AsusOptimization, AsusOptimizationStartupTask, AsusSoftwareManager [служба], AsusSwitch, msedgewebview2, WidgetService, Widgets, WidgetBoard, MicrosoftStartFeedProvider, CrossDeviceResume (Класс 6B) | 8388608 (Core 23) | Eco=-1 | E4_L23 | Cold=false | Dyn=false
+  * DataExchangeHost, backgroundTaskHost, SearchProtocolHost, SearchFilterHost, FileCoAuth (Класс 6B) | 8388608 (Core 23) | Eco=-1 | E4_L23 | Cold=false | Dyn=true (SessionId > 0)
+  * 0, FSViewer, SumatraPDF, notepad, AsusSystemAnalysis, AsusSystemDiagnosis (Класс 6A) | HardAffinity=8388608 (Core 23), CpuSet=0, BelowNormal | Eco=1 (On) | Cold | Cold=true | Dyn=false
+- НЕПРИКОСНОВЕННЫЕ И PREEMPTIVE IFEO:
+  * Базовое ядро ОС (System, Idle, smss, csrss, wininit, services, lsass): вне таксономии, никогда не трогать.
+  * Неописанные процессы ОС (conhost, taskhostw, dllhost, неизвестные приложения) и Браузеры/3D-игры: CpuSet=0 / Auto (браузеры — GpuPreference=1).
+  * Хранители и датчики (Класс 7: StateRepository, CryptSvc, WlanSvc, StorSvc, nsi, Dnscache, TiWorker, TrustedInstaller, CompatTelRunner, ipf_uf, esrv_svc [активный], mfpmp [PPL], bthserv, BthAvctpSvc): CpuSet=0 / Auto, без IFEO.
+  * IFEO (Класс 6C: CpuPriorityClass=1 [Idle], IoPriority=0, без масок и без PagePriority — ровно 12 агентов): esrv_svc.exe, esrv.exe, AsusSoftwareManagerAgent.exe [агент], telemetry_agent.exe, OneDrive.exe, OneDrive.Sync.Service.exe, msedgewebview2.exe, AsusUpdateChecker.exe, MicrosoftEdgeUpdate.exe, OneDriveStandaloneUpdater.exe, updater.exe, platform_experience_helper.exe.
+
+[4. ОПТИЧЕСКИЙ ТРАКТ, ШИНЫ AC И ИНВАРИАНТЫ ЯДРА]
+- DWM и матрица: OverlayTestMode = 5 (MPO Off); Intel FeatureTestControl = 0x9250 (DPST Off); нативный Display P3 без Windows ACM (AutoColorManagementEnabled = 0 для 8-bit + FRC); Grayscale AA (ClearTypeLevel = 0, EnhancedContrastLevel = 0, FontSmoothing = "2", FontSmoothingType = 1).
+- Непрерывность шин AC: PCIe ASPM = 0, USB Selective Suspend = 0, Disk Idle = 0, NVMe APST = 0 (GUID d639518a); Wi-Fi 6E AX211 (MIMOPowerSaveMode = 3, ThroughputBoosterEnabled = 0); MMCSS Priority = 6 / High, SystemResponsiveness = 10; HAGS = 2 (сток), Win32PrioritySeparation = 2 (сток), NtfsMemoryUsage = 1 (сток), disablelastaccess = 3, disable8dot3 = 1.
+- Модули NTFS Extras (для любого ПК, включая 2-ядерные): HotZones_NoIndex_ACL, DiskCompact_MFT.
+- Инвариант 1 (ZERO RESIDENT FOOTPRINT = 0 МБ RAM в покое): Только 3 событийные задачи (Priority 7): MediaPipeline_DwmAudio_Pin (каскад 5/25/55/95с), MediaPipeline_AudioEvent_Pin (Audio/Operational 65/101/102 + 150/850 мс, IgnoreNew), MediaPipeline_SelfHeal_Pin (507/1, SCM 7036, Display 4101/1/2 + 2с).
+- Инвариант 2 (ZERO KERNEL TRACE & ZERO-WMI): Запрещены Audit 4688, Win32_ProcessStartTrace и вызовы Get-CimInstance Win32_Service в FastScript. PID служб извлекается напрямую через Win32 OpenSCManager / QueryServiceStatusEx ([ModernAffinity]::ServicePid), давая ~10-11 мс на горячий проход без пробуждения WmiPrvSE.
+- Инвариант 3 (ZERO DISK ARTIFACTS + SHA-256 DLLHASH + VERIFIED SID ACL + SINGLE-SHOT BACKUP): Всё хранится в HKLM:\SOFTWARE\Citadel под защитой SID (S-1-5-18, S-1-5-32-544, S-1-5-32-545); ModernAffinity.dll (REG_BINARY) и её SHA-256 хеш (DllHash) перекомпилируются автоматически при изменении C#-кода; Backup создаётся однократно при первой установке.
+- Инвариант 4 (ПРАВИЛА КОНТЕКСТНОЙ МАРШРУТИЗАЦИИ DYN-1..DYN-5 И ПРАВИЛО 13):
+  * Dyn-1: Процессы с Dyn = true никогда не привязываются слепо; маршрут зависит от SessionId, BasePriority или CLI.
+  * Dyn-2: Граница SessionId > 0 — фундаментальная изоляция Session 0 в Windows (Session 0 Isolation); все табличные Dyn-процессы проверяют $rule.Dyn -and $p.SessionId -eq 0 -> continue.
+  * Dyn-3: WUDFHost с BasePriority >= 13 -> E1_Right (3072, Eco=0), стандартный (< 13) -> E4_L20 (1048576, Eco=-1). При объединении нескольких драйверов в одном WUDFHost применяется наивысший приоритет.
+  * Dyn-4: Контейнеры разделяются по CLI (RtkAudUService64 *-background* -> 245760 vs активный -> 49152; NVDisplay.Container *Session* -> 199680 vs основной -> 1048576).
+  * Dyn-5: Dyn-процессы проверяются целевой проверкой ROUTES/COH-2 Аудитора.
+  * Правило 13 (Общий svchost): На системах с <= 3.5 ГБ RAM или при SvcHostSplitDisable = 1 (разделение служб отключено), если один svchost объединяет службы разных классов, приоритет назначается по самой критичной службе (Keeper [Auto] > Media Supplier [49152] > Infrastructure); если в хосте есть Keeper, весь svchost остаётся в Auto.
+
+[5. КОМПАКТНЫЙ СТОП-ЛИСТ ИЗ 36 ЗАПРЕТОВ (ПРОВЕРЕНО И ОТКЛОНЕНО — НЕ ПРЕДЛАГАТЬ)]
+1. Резидентные наблюдатели (while $true / WaitForExit в RAM, ~80 МБ RAM + .NET GC).
+2. Глобальный аудит создания процессов (Security Event ID 4688).
+3. Подписка на Win32_ProcessStartTrace (ETW / NT Kernel Logger в WmiPrvSE).
+4. Файловый гибрид в C:\ProgramData и компиляция Add-Type на лету.
+5. Агрессивный старт задач при входе (Priority 4 на 3-й сек) и фильтр param2='running'.
+6. Жёсткая маска Hard Affinity (IFEO CpuAffinityMask) для audiodg.exe и dwm.exe.
+7. Маски привязки на игры, 3D-движки и браузеры (ломает Mojo IPC и Thread Director).
+8. Включение Windows Auto Color Management (ACM = 1) на матрицах 8-bit + FRC.
+9. Глобальное резервирование ядер через NtSetSystemInformation (Class 175 -> 0xC0000003).
+10. Поточная привязка к защищённому csrss.exe (PPL) и базовому ядру ОС.
+11. Изменение Win32PrioritySeparation (36 / 38 — оставлен сток 2).
+12. Явный HighQoS на мостах dwm и fontdrvhost (оставлен стоковый Auto / -1).
+13. Вынос системных svchost (DPS, InventorySvc, camsvc, whesvc) в E4 с EcoQoS (растяжка ALPC к IMC).
+14. Ограничение 6 Хранителей (StateRepository, CryptSvc, WlanSvc, StorSvc, nsi, Dnscache).
+15. Удушение датчиков и обратной связи (ipf_uf, esrv_svc, CompatTelRunner, default-browser-agent).
+16. Привязка mfpmp.exe (PPL) или служб Bluetooth (bthserv, BthAvctpSvc в общем svchost).
+17. Сдвиг DWM в общий 4 МБ L2-кэш с фоном E4 (15728646 вместо 782).
+18. Захват системного ctfmon.exe в Session 0.
+19. Снижение PagePriority при IoPriority = 0 и добавление TiWorker.exe / TrustedInstaller.exe.
+20. Отключение HAGS (HwSchMode = 1), DisablePagingExecutive = 1, NtfsMemoryUsage = 2.
+21. Глобальное замедление таймеров (CoalescingTimerInterval = 32, IgnoreTimerResolution).
+22. Вмешательство в CPMINCORES = 100, LatencyHintPerf/EPP, IDLERESILIENCY, Edge StartupBoost = 0.
+23. Сторонние резидентные «оптимизаторы» (ParkControl, ISLC).
+24. Игнорирование сброса IRQ после переустановки драйвера NVIDIA/Audio (Errata COH-1).
+25. Неподписанные драйверы и уязвимые загрузчики (BYOVD).
+26. Отключение файла подкачки (Pagefile = 0) на системах с 16 ГБ RAM.
+27. Одновременный запуск двух трассировщиков ядра (LatencyMon + WPA).
+28. Совместное размещение мостов ввода и USB xHCI IRQ на одном ядре.
+29. Жёсткая фиксация периодических агентов (esrv, AsusSoftwareManagerAgent) на Core 23 или проход 300s.
+30. Расчёт на IFEO CpuAffinityMask в клиентской Windows 11 (Home/Pro).
+31. Клиентонаправленный доступ импульсных мостов ввода к ядру контроллера USB xHCI.
+32. Сужение двунаправленного текстового моста (fontdrvhost = 986894) до одного берега E3.
+33. Выпуск поставщиков медиа (WUDFHost High, DAX3API, IntelAudioService) на медиа-ядра Core 3–4.
+34. Возврат к искусственному пустому буферному ядру Core 3 («волнорезу» из v13.6.2 — симметричное разнесение полюсов dGPU <-> NVMe и прямой центральный медиа-стык Core 3 <-> Core 4 превосходят его по цельности сцены).
+35. Исключение EventID 65 (IAudioClient::Initialize) из триггера Audio/Operational (HYP-7A — лишает свежие сессии APO повторного подтверждения CPU Set = 12304 и EcoQoS = Off, ухудшая прозрачность звуковой сцены).
+36. Пакетный перенос цикла маршрутизации в нативный C# за 1-2 мс (HYP-7B / HYP-7C — мгновенный залп системных вызовов смены масок без естественного микро-демпфирования цикла PowerShell вызывает жёсткость и резкость вывода; Zero-WMI ServicePid с 10-11 мс горячим проходом является оптимальной точкой баланса).
+
+[6. 5-ШАГОВЫЙ АЛГОРИТМ СИНТЕЗА ПОЛЮСНО-ЗЕРКАЛЬНОЙ ТОПОЛОГИИ ПОД ЛЮБОЕ ЖЕЛЕЗО (ДЛЯ ИИ)]
+1. РАЗВЕДКА ТОПОЛОГИИ: Выдать одну read-only диагностическую команду PowerShell для сбора модели CPU, числа физических/логических ядер (HT/SMT), границ L2/L3-кластеров (или CCD/CCX), объёма RAM (статус разделения svchost), контроллеров PCI/HDAUDIO, активных процессов, служб, задач планировщика и автозагрузки Run.
+2. ОПРЕДЕЛЕНИЕ ПОЛЮСОВ И ПОСТРОЕНИЕ ЗЕРКАЛЬНОЙ ОСИ (ЗАКОН 0 + ПРАВИЛО 12):
+   - Иерархия определения полюсов:
+     * Пользовательский полюс: dGPU > iGPU > eGPU (Thunderbolt/USB4).
+     * Обслуживающий полюс: системный NVMe (MSI-X) > SATA AHCI SSD > сетевой/USB-накопитель.
+     * Центральный медиа-стык: встроенный Audio DSP (Intel SST / AMD ACP) > USB-аудио / внешний ЦАП > HDMI/DP Audio.
+   - Оставить P0 в 0x00 (неприкосновенный системный фундамент у IMC: 0 IRQ, 0 CPU Sets).
+   - Левое крыло (прямой градиент): отдать dGPU и iGPU сквозные перекрывающиеся маски в начале пользовательского сектора (Core 1+2 для dGPU, Core 1+2+3 для iGPU) и вычислить маску DWM по Формуле маски исполнителя: {Ядро клиента} U {Промежуточные P-ядра на той же стороне оси} U {Прилегающий L2-кластер E} -> 782 (Eco = Auto).
+   - Центральный медиа-стык: поставить Audio DSP на соседнее P-ядро сразу за краем графики (Core 4 = 0x10) и протянуть audiodg (хост APO) сквозь это ядро + E2_Left -> 12304 (Eco = Off, без Hard Affinity).
+   - Правое крыло (обратный градиент): расставить импульсные контроллеры по возрастанию нагрузки к правому краю P-ядер (USB xHCI -> Сеть -> NVMe MSI-X на самом дальнем P-ядре). Обратное распространение на медиа-ядра запрещено (Правило 12).
+3. ЗЕРКАЛЬНЫЕ КЛАСТЕРЫ, ДУАЛЬНОСТЬ МОСТОВ И СИСТЕМНЫЙ ДРЕНАЖ:
+   - Развернуть E3: Оболочку поставить ближе к медиа-кластерам (E3_Left, Eco = Off), тактильный ввод — на выделенную дорожку (E3_Right, Eco = Off), изолированную от USB IRQ.
+   - Сшить fontdrvhost широко (Ввод + Оболочка + Графика, Eco = Auto) и ctfmon (786432, Session > 0), а односторонние мосты/оверлеи управления — строго по связке Оболочка (E3_Left) + Поставщики (E1_R / E2_R, Eco = Off) без захода в ввод.
+   - Направить дисковые службы (SearchIndexer, OneDrive) на крайнее ядро с NVMe MSI-X + дальний кластер E4 (Системный дренаж); тяжёлую диагностику и статичные 2D-утилиты запереть в Cold (Hard Affinity + BelowNormal + Eco = On) на последнем E-ядре; 12 апдейтеров перевести в IFEO (Idle + IoPriority = 0); Хранителей и датчики оставить в Auto.
+4. МАСШТАБИРОВАНИЕ НА ДРУГИЕ АРХИТЕКТУРЫ (ТАБЛИЦА ВЫРОЖДЕНИЯ В 06 ПРИЛОЖЕНИЕ):
+   - При включённом HT/SMT объединять оба логических потока одного физического ядра в неделимую пару (P0 = 0x03, P1 = 0x0C).
+   - На AMD Ryzen (CCD0 / CCD1 / 3D V-Cache): ось полюсов и медиа-стык размещать на скоростном/игровом чиплете CCD0, а E-кластеры, оболочку/ввод и дренаж NVMe — на CCD1 (или дальних ядрах CCX).
+   - На однородных 6–8-ядерных CPU строить зеркальный стык Видео/Аудио в центре после свободного P0 и выносить NVMe на крайнее ядро; на 2-ядерных ПК маски ядер не применяются (только оптика, шины AC, 12 IFEO и NTFS Extras).
+   - На системах с > 64 логическими процессорами (несколько Processor Groups) поведение CpuSet при ограничении одной группой не документировано; для воспроизведения зеркальной оси внутри конкретной группы требуется group-aware API (SetThreadSelectedCpuSets для мягкого предпочтения или SetThreadGroupAffinity для жёсткой привязки). На платформах до 64 потоков (включая эталонный 24-поточный i9-14900HX) вся система работает в единой группе 0, и стандартный CpuSet достаточен.
+5. ИНВАРИАНТЫ ЯДРА И ВАЛИДАЦИЯ: Zero Resident Footprint (0 МБ RAM), Zero Kernel Trace, Zero-WMI ServicePid, Zero Disk Artifacts + SHA-256 DllHash, Single Source of Truth (Routes -Depth 5), Verified SID ACL, Exact Single-Shot Backup, сухой прогон -WhatIf, проверка Аудитором (6/6 ПРОЙДЕНО) и Метод 5 (быстрый тест вырождения).

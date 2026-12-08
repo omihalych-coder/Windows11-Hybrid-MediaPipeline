@@ -1,0 +1,75 @@
+# ⚙️ WINDOWS ENGINEERING EXECUTION STANDARD: Policy Delivery Evolution & Kernel Dispatch Matrix (`v14.0 FINAL`)
+
+> **Document Purpose:** Reference manual for systems engineers, Windows tuners, and AI assistants covering safe, silent, and 100% reversible delivery of system policies (`CPU Sets`, `Hard Affinity`, `EcoQoS`, `MSI-X IRQ`, `IFEO`, `MMCSS`, output optics) in client Windows 11 (`24H2/25H2`).  
+> **Approved Execution Standard:** **`Zero-File Registry-Native + Zero Resident Footprint (0 MB RAM) + Zero Kernel Trace + Single Source of Truth (Routes -Depth 5) + Two-Pole Mirror & Dual-Stream Topology + Verified SID ACL + Exact Backup`** (`v14.0 FINAL`).
+
+---
+
+## 1. Fundamental Policy Delivery Challenges in Windows 11 & Migration Rule
+
+1. **Dynamic OS Lifecycle:** Windows periodically respawns core processes (`audiodg.exe`, `dwm.exe`, `WUDFHost.exe`, delayed services) with new `PIDs` and stock affinity masks.
+2. **Observation Overhead:** Any persistently resident monitor in RAM (even showing `0% CPU` in Task Manager) holds `~80 MB RAM`, triggers `.NET GC` collections, and/or generates system activity (`NTFS`, `csc.exe`, `WmiPrvSE`, `ETW`), **blurring visual micro-detail and dulling input crispness**.
+3. **Three-Layer Intervention Model:** Managing **CPU scheduling queues** (`CpuPriorityClass`), **NVMe disk queues** (`IoPriority`), and **spatial core placement** (`CPU Sets` / `Hard Affinity` / `IRQ`) are three independent mechanisms with distinct costs across the `Ring Bus`.
+4. **Upgrade Rule (`v13.6.2` $\rightarrow$ `v14.0 FINAL`):** Because `v14.0` inverts cluster `E3` (`E3_Left = 196608` is now the shell, `E3_Right = 786432` is now tactile input) and introduces a new `IRQ` map (`Core 4..7`), before applying `v14.0 FINAL` over `v13.6.2` **you MUST run `-Rollback` on the older version and reboot your PC**.
+
+---
+
+## 2. Chronology & Empirical Findings Across 14 Delivery Stages (`v10.2` $\rightarrow$ `v14.0 FINAL`)
+
+> *Chronology Note: The 14 policy delivery stages in this table correspond to the 10 research stages in `02_Chronicle` (stages 1–10 map to research stages 1–9, while stages 11–14 detail steps `1B–6B` of Research Stage 10 in `v14.0`).*
+
+| Stage | Policy Delivery Mechanism | Identified Kernel Defect or Breakthrough | Final Verdict |
+| :--- | :--- | :--- | :--- |
+| **1** | Resident `while ($true)` loop + `Hard Affinity` for all processes | Breaks `Intel Thread Director`, constricts audio soundstage, keeps process permanently in RAM | **Rejected** (`Hard Affinity` allowed only for `Cold` class) |
+| **2** | Global Process Creation Auditing (`Security Event ID 4688`) | `LSASS` fires an event on every process launch $\rightarrow$ parallel `powershell.exe` / `csc.exe` storms and cursor micro-hitches | **Rejected** (`4688` explicitly disabled) |
+| **3** | Resident C# daemon subscribed to `Win32_ProcessStartTrace` (`ETW`) | Forces a kernel-wide `NT Kernel Logger` session inside `WmiPrvSE.exe`, saturating the `Ring Bus` | **Strictly Banned (`Zero Kernel Trace`)** |
+| **4** | Aggressive logon task priority (`Priority 4 — Normal`, 3s start) | Competes with initial `DWM` and display driver initialization at user logon | **Rejected** (switched to `Priority 7` and delayed-service convergence cascade) |
+| **5** | Disk-based hybrid in `C:\ProgramData` + on-the-fly `Add-Type` | Elevation of Privilege (`EoP`) risk, `csc.exe` noise per event, failure of localized `param2='running'` filters | **Rejected** |
+| **6** | Fileless `Registry-Native` core + delta-check `EnsureRoute` (`v13.2`) | Precompiled `ModernAffinity.dll` (`REG_BINARY`) stored in registry: loads in `< 1 ms`, zero files on disk | **Adopted (`Zero Disk Artifacts`)** |
+| **7** | Locale-independent `SID ACL` + UTF-16LE Base64 (`-EncodedCommand`) (`v13.3`) | Registry permissions via universal `SIDs` (`S-1-5-18`, `S-1-5-32-544`, `S-1-5-32-545`) verified by `Get-Acl` eliminate localization failures | **Adopted (`Verified SID ACL`)** |
+| **8** | Ultra-light resident `WaitForExit` watcher (`0.00% CPU`, `~80 MB RAM`) (`v13.5`) | Holding `~80 MB RAM` and periodic `.NET GC` wakeups blur fine visual micro-detail | **Rejected** $\rightarrow$ reverted to **`Zero Resident Footprint (0 MB RAM)`** |
+| **9** | Hard mask `IFEO CpuAffinityMask` on `audiodg.exe` vs. soft `CPU Set` | Hard mask at `0 ms` constricts child `APO` threads and induces micro-jitter; soft `CPU Set` + event hook (`Audio/Operational 65/101/102 + 150 ms`) preserves stage depth | **Soft control adopted for Executors** |
+| **10** | Full service/scheduler audit + role taxonomy (`v13.6.2 FINAL`) | Sleeping external updaters (12 agents) intercepted via `IFEO (Idle + IoPriority=0)`; OEM diagnostics and static 2D tools locked to `Core 23` (`Cold`); sensors & Keepers stay `Auto` | **Adopted into baseline standard** |
+| **11** | Decoupling `USB xHCI` from input bridges, `PT8M–PT10M` limit, retiring `Core 23` cages for periodic agents | `IFEO CpuAffinityMask` is ignored in client Windows 11 Home/Pro, and pinning `esrv`/agents to `Core 23` routes sensor polling across the `Ring Bus` past `DWM` | **Adopted (`Planned Freedom` + `IFEO Idle/IO=0`)** |
+| **12** | Formalizing contextual routing rules `Dyn-1..Dyn-5` & Cross-AI verification filter | Splitting multi-role processes by `SessionId > 0`, `BasePriority >= 13`, and CLI arguments; mandatory live A/B verification of AI suggestions | **Approved verification standard** |
+| **13** | **Two-Pole Law, Mirror `P-Core` Symmetry & Through-Line Client Corridors (`v14.0-alpha` Steps 1B–2-Mirror)** | Retiring empty buffer `Core 3` by separating poles (`dGPU` ↔ `NVMe`) and uniting quiet isochronous streams at center (`Core 3 ↔ Core 4`); corridors `DWM = 782` & `audiodg = 12304`; inverse peripheral gradient (`Core 5 USB` $\rightarrow$ `Core 6 Net` $\rightarrow$ `Core 7 NVMe`) | **Breakthrough `v14.0 FINAL`** |
+| **14** | **Dual-Stream Bridge Separation (`Simplex` vs. `Duplex`), `E3` Inversion & `E4 -> Core 7 NVMe` Drain (Steps 3–6B)** | Wide bidirectional text bridge `fontdrvhost = 986894` (`Eco = Auto`, *Input ↔ Output* loop) vs. narrow control bridges/overlays `199680` / `245760` (`Eco = Off`, isolated from `E3_Right = 786432`); disk drain `4194432` onto `Core 7 NVMe` | **Final standard `v14.0 FINAL`** |
+
+---
+
+## 3. Summary Matrix of Eight Kernel Policy Delivery Rules (`v14.0 FINAL`)
+
+| # | Principle | Engineering Implementation (`v14.0 FINAL`) | Prohibited Anti-Pattern |
+| :--- | :--- | :--- | :--- |
+| **1** | **Zero Resident Footprint** | Strictly event-driven tasks (`0 MB RAM` at rest, immediate exit after execution, `PT8M–PT10M` timeout). | Any persistently running PowerShell / C# process in memory (`80+ MB RAM` and GC wakeups). |
+| **2** | **Zero Kernel Trace** | Targeted event channels: `Audio/Operational` (`EventID 65/101/102`), `System` (`507/1/7036`), `Display`. | Enabling `Audit 4688` or subscribing to `Win32_ProcessStartTrace` (`NT Kernel Logger`). |
+| **3** | **Zero Disk Artifacts** | Storing compiled DLL bytes, `Routes` table, and script blocks inside protected `HKLM:\SOFTWARE\Citadel`. | Dropping `.ps1` / `.exe` files for `SYSTEM` tasks into `C:\ProgramData`. |
+| **4** | **Two-Pole Mirror & Dual-Stream Routing** | Through-line soft corridors for clean output (`DWM = 782 [Auto]`, `audiodg = 12304 [Off]`), wide bidirectional text bridge (`986894 [Auto]`), narrow control bridges/overlays (`199680`/`245760 [Off]`), disk drain (`4194432` onto `Core 7 NVMe`). | Reverse propagation of `USB xHCI`, network, or suppliers (`WUDFHost High`, `DAX3API`) onto central media cores `Core 3–4`, or narrowing `fontdrvhost`. |
+| **5** | **Bus & Input Decoupling** | Exclusive `Core 5` for `USB xHCI IRQ` (`0x20`), dedicated tactile input lane `E3_Right = 786432` (`Core 18–19`), shell on left `E3_Left = 196608` (`Core 16–17`). | Co-locating tactile input bridges and `USB IRQ` on the same core. |
+| **6** | **Locale-Free Self-Audit** | Excluding auditor `$PID` during `ZeroRAM` checks, optional `NvHdmiAudio`, parsing `AC` index via second-to-last hex line `$Lines[-2]` in `powercfg /query` (deterministic for numeric ranges; working heuristic requiring index verification for discrete settings). | Matching `%Citadel%` without `ProcessId != $PID`, failing when no external HDMI display is attached, or treating scheduler freedom as an error. |
+| **7** | **Verified SID ACL** | Registry ACLs built via universal `SIDs` (`S-1-5-18`, `S-1-5-32-544`, `S-1-5-32-545`) + `Get-Acl` verification. | Localized strings like `"BUILTIN\Administrators"` or quoted `schtasks /tr` strings. |
+| **8** | **Cross-AI Verification Rule** | Leveraging external AIs for code/logic bug hunting paired with mandatory live hardware A/B testing. | Blindly adopting generic "averaged" AI advice without visual and acoustic verification. |
+
+---
+
+## 4. Philosophy & Matrix of Five Native Windows 11 Kernel Mechanisms ("Form Follows Function")
+
+In a multi-core architecture with shared `L2` cache clusters, a `Ring Bus` interconnect, and hardware-guided scheduling (`Intel Thread Director` / `AMD CPPC`), **the binding mechanism must match the physical nature of the workload**:
+
+| # | Workload Class (7-Class Taxonomy) | Native Windows Kernel Mechanism | Internal OS Behavior | Failure Mode If Wrong Mechanism Is Used |
+| :--- | :--- | :--- | :--- | :--- |
+| **1** | **Executors (Class 1), Bridges/UI Overlays (Class 3) & Media Suppliers (Class 4)**<br>*(DWM `782 [Eco=Auto]`, fontdrvhost `986894 [Eco=Auto]`, audiodg `12304 [Eco=Off]`, suppliers E1_R/E2_R `3072`/`49152 [Eco=Off]`, bridges `199680`/`245760 [Eco=Off]`, shell/input `196608`/`786432 [Eco=Off]`)* | **Soft `CPU Sets` + Targeted `EcoQoS`**<br>(`SetProcessDefaultCpuSetMasks` + `ProcessPowerThrottling`) | Assigns a preferred `L2` cluster and client-directed corridor without downclocking cores. **Not inherited** by child threads (`APO` plugins inside `audiodg`). Preserves `Thread Director` spike agility (*Planned Freedom*). | **If `Hard Affinity` is applied:** child `APO` threads (`Dolby`/`Realtek`) and `DWM` get constricted — soundstage narrows and image motion looks dry. |
+| **2** | **Contextual Nodes (`Dyn = true`) & Multi-Role Hosts**<br>*(WUDFHost, ctfmon, RuntimeBroker, ShellExperienceHost, E4_L23 brokers, container CLI, shared svchost)* | **Context-Aware Routing (`Dyn-1..Dyn-5` & `Rule 13`)**<br>*(filtering by `SessionId > 0`, `BasePriority`, CLI, service priority)* | All `Dyn` nodes skip `Session 0` (`Session 0 Isolation`). A single `.exe` splits by live role: `WUDFHost` (`Priority >= 13`) $\rightarrow$ `3072`, standard (`< 13`) $\rightarrow$ `1048576`; `ctfmon` (`Session > 0`) $\rightarrow$ `786432`; `RuntimeBroker` (`Session > 0`) $\rightarrow$ `196608`. | **If pinned solely by `.exe` name:** system `Session 0` collides with user session, or display driver hosts get dumped into power-saving cores. |
+| **3** | **Heavy OEM Diagnostics & Static 2D Viewers (`Class 6A Cold`)**<br>*(AsusSystemAnalysis, AsusSystemDiagnosis, 0, FSViewer, SumatraPDF, notepad)* | **`Hard Affinity` + `BelowNormal` + `EcoQoS = On`**<br>(`SetProcessAffinityMask` onto `Core 23`, `CpuSet = 0`) | Prevents heavy OEM analysis collectors and static 2D document/image viewers from leaving the far E-Core and waking `P-Cores` without starving disk I/O. | **If given soft `CPU Set` or `Auto`:** analysis bursts or page turns migrate onto gaming and compositor `P-Cores`. |
+| **4** | **Sleeping External Updaters & Loggers (`Class 6C — 12 Agents`)** | **Preemptive `IFEO` at `0 ms`**<br>(`CpuPriorityClass = 1 [Idle]` + `IoPriority = 0`) | Triggers inside the kernel **before the first instruction executes**, with zero resident scripts in RAM. Places disk I/O requests at the back of the `NVMe` queue. | **If `PagePriority` is lowered or `Core 23` cage is forced:** active pages are evicted on `16 GB RAM`, and sensor polling traverses the entire `Ring Bus` past `DWM`. |
+| **5** | **Untouched OS Core, Keepers, Infrastructure (`Auto`) & Games/Browsers**<br>*(System/csrss/lsass, WlanSvc, StateRepository, ipf_uf, esrv_svc, mfpmp, WmiPrvSE, Mojo IPC)* | **Full Kernel Autonomy (`Auto / CpuSet = 0`)**<br>*(no masks and no `IFEO`; `E4` infrastructure uses `Eco = Auto`)* | Full control remains with the native Windows scheduler (`Thread Director` + `MMCSS`), with zero external thread-mask interference. | **If restricted:** `Session 0`/`PPL` integrity breaks, `Thermal Velocity Boost` curves drift (power/thermal loops), or browser tabs hang (`Chromium Mojo IPC`). |
+
+---
+
+## 5. Four Practical Rules for Systems Engineers & AI Profile Compilers
+
+1. **Never Confuse `ProcessAffinityMask` with `ProcessDefaultCpuSetMasks`:** The former is a rigid, inherited mandate across all child threads (harmful to the `APO` host `audiodg.exe`); the latter is an architectural hint that preserves pipeline elasticity.
+2. **Respect the `IFEO` Boundary in Client Windows 11:** Client editions (Home/Pro) honor `CpuPriorityClass` and `IoPriority` under `IFEO PerfOptions` while ignoring `CpuAffinityMask` — therefore `Hard Affinity` for `Class 6A Cold` must be applied via Win32 API on the live process handle.
+3. **Shape Disk Queues (`IoPriority = 0`), Never Memory Pages (`PagePriority`):** On `16–32 GB RAM` systems, lowering `PagePriority` causes unnecessary `Hard Pagefaults`, whereas targeted `IoPriority = 0` suppresses only `NVMe` write spikes.
+4. **Distinguish Bridge Directionality During Synthesis (`Duplex` vs. `Simplex`):** Text bridges (`fontdrvhost = 986894 [Eco=Auto]`, `ctfmon = 786432 [Eco=Off]`) close the *Input $\leftrightarrow$ Shell $\leftrightarrow$ Graphics* loop, whereas unidirectional bridges and UI overlays (`igfxEM`, `AsusOSD`, `NVDisplay *Session*` = `199680 [Eco=Off]`; `RtkAudUService64 *-background*` = `245760 [Eco=Off]`) link only the shell and driver suppliers without entering the tactile input lane.
+

@@ -1,0 +1,102 @@
+# 🧭 CITADEL ARCHITECTURAL MANIFESTO: Mirror Energy Coherence, Two-Pole Law & Dual-Stream Topology (`v14.0 FINAL`)
+
+> **Project Mission:** Overcome the "Corporate Latency" of stock client Windows 11 on hybrid and multi-core processors, transforming the OS into a deterministic, acoustically and visually transparent media pipeline — through symmetric separation of the chip's two primary poles, unidirectional client-directed routing, dual-stream bridge stitching, and a zero-footprint control plane (`0 MB RAM`).
+
+---
+
+## I. Synthesis of Four Engineering Disciplines & Evolution Toward Two-Pole Symmetry
+
+The Citadel architecture unifies proven principles from four systems engineering disciplines, adapting them to unmodified Windows 11 without stripping services or loading unsigned drivers:
+1. **Hard Real-Time Systems (`Linux RT / PREEMPT_RT`):** Isolating critical hardware interrupts from compute cores (`IRQ Affinity`) and establishing clean anchor contours (`Core 0 = 0x00` adjacent to the Integrated Memory Controller `IMC`).
+2. **Studio Pro Audio (`DAW Engineering`):** Uninterrupted bus power clocks (`PCIe ASPM`, `USB`), elevated Multimedia Class Scheduler Service priority (`MMCSS`), and strict prohibition of hard thread-pinning on `audiodg.exe` + third-party `APO` plugins.
+3. **Direct Optical Output (`Wayland DRM-KMS / Apple Display Pipeline`):** Eliminating software double quantization (`Windows ACM` on `8-bit + FRC` panels), disabling multi-plane overlays (`MPO Off`), disabling panel auto-contrast (`DPST Off`), and eliminating chromatic subpixel distortion (`Grayscale AA`).
+4. **High-Speed Storage & HPC (`Xbox DirectStorage / HPC`):** `L2/L3` cache locality, `Ring Bus` multiplier stability (`Ring Ratio`), direct `BypassIO` storage paths, and controlled background I/O drainage onto `NVMe`.
+
+**Methodological Principle:** This is a high-density exploratory engineering study guided directly by visual light fidelity, tonal gradient smoothness, and acoustic soundstage depth. In **`v14.0 FINAL`**, the architecture retired the compromise of an artificial empty buffer core (`Core 3` "breakwater" from `v13.6.2`), advancing to **two-pole mirror energy symmetry**, where every node sits along the natural gradient between its supplier and its client.
+
+---
+
+## II. Topological Noise Theory & Six Fundamental Laws (`v14.0 FINAL`)
+
+Perceptual fidelity depends on the **spatial and energetic cost of every thread** — which `L2` caches it shares, which vector its traffic follows across the `Ring Bus`, and whether its core mask matches its physical communication pattern (unidirectional output vs. bidirectional human feedback loop):
+
+0. **Law 0 — Two-Pole Symmetry, Spatial Separation & Unidirectional Client-Directed Flow (`v14.0 FINAL`):**  
+   Two primary high-energy antagonistic poles exist on the silicon die: the **User Pole** (primary producer of pixel/frame traffic — `dGPU`) and the **Maintenance Pole** (primary generator of bursty disk I/O traffic — `NVMe MSI-X`).  
+   * **Symmetric Pole Separation:** Both poles must be placed at opposite edges of the performance compute domain (`P-Cores`) so that the two quietest isochronous streams — integrated graphics/compositor and audio — meet cleanly at the center (`Core 3 ↔ Core 4`).  
+   * **Unidirectional Client-Directed Access & Co-Location Right:** Executors (Class 1) and Media Suppliers (Class 4) must be granted through-line access to all cores lying *ahead along the signal path toward their hardware client* (including intentional co-location on the client's interrupt core: `dwm` shares `Core 3` with `Intel UHD IRQ`, `audiodg` shares `Core 4` with `Audio DSP IRQ`), while **reverse propagation** backward toward noise sources or peripherals is strictly forbidden.  
+   * **Symmetric Maintenance Drainage:** Background disk services (`SearchIndexer`, `OneDrive`) drain *forward toward their hardware client* — the far `NVMe` core (`Core 7`) — whereas reverse leakage of peripherals, drainage, or services (including `USB xHCI` and network controllers) onto central media cores is prohibited.
+1. **Law of Minimal Intervention (*Architecture of Constraints*):** The less the control layer interferes with native scheduler decisions, the higher the phase coherence of end-to-end signal pipelines.
+2. **Law of Preserved Autonomy (*Planned Freedom*):** An active process should have a *preference* ("home address" via soft `CPU Sets`), never a *cage* (`Hard Affinity`). Temporary thread migration during load spikes is normal `Intel Thread Director` operation, not a fault.
+3. **Law of Observation Cost & Episodic Actuation:** Observation becomes part of the system and injects noise (`ETW`, `Audit 4688`, resident watchers holding `~80 MB RAM` with `.NET GC` wakeups). An ideal controller exists only as a brief pulse (*OS event $\rightarrow$ delta correction $\rightarrow$ immediate exit to `0 MB RAM`*).
+4. **Law 4a — Mirror Energy Symmetry of `P-Cores` (`v14.0`):** Across the `P-Core` axis, the user media domain (left wing, forward gradient from `dGPU` to `iGPU`) and the peripheral/system domain (right wing, inverse gradient from quiet `Audio DSP` to bursty `NVMe`) meet at the center (`Core 3 ↔ Core 4`) without artificial empty buffer cores.
+5. **Law 4b — Dual-Stream Topology (`Simplex Output` vs. `Duplex Input-Output`):** Unidirectional clean output (`Simplex Output`: video and audio) follows a **through-line client-directed pyramid** (suppliers reach forward into client cores), whereas the bidirectional human-in-the-loop path (`Duplex Input-Output`: `fontdrvhost`, `ctfmon`) closes a **bidirectional bridge** spanning all three ring points (*Input $\leftrightarrow$ Shell $\leftrightarrow$ Graphics*).
+---
+
+## III. Physics of the Three Perceptual Channels in Two-Pole Mirror Topology (`v14.0 FINAL`)
+
+### 1. Color, Gradients & Spectral Depth (`Visual & Gradient Coherence`)
+* **Direct Signal Path:** Disabling software double quantization (`Windows ACM`) on the `240 Hz` `8-bit + FRC` panel (`Sharp SHP1590`), native `Display P3` output, disabling `DWM` Multi-Plane Overlays (`MPO Off = 5`), disabling panel auto-contrast (`Intel DPST Off = 0x9250`), and enforcing luminance-only `Grayscale AA`.
+* **Left Wing (`Core 1..3`) & Through-Line `DWM` Corridor (`782`):**  
+  * `Core 0` (`0x00`) remains an untouched system anchor next to the `IMC`.
+  * The User Pole `NVIDIA RTX 4060` receives a two-core corridor `Core 1 + 2` (`0x06`), `Intel UHD Graphics` extends across all video client cores `Core 1 + 2 + 3` (`0x0E`), and `dwm.exe` receives a direct through-line corridor **`782` (`0x30E`: `Core 1, 2, 3, 8, 9`, `Eco = Auto`)** without intermediate staging hops, while display driver hosts and services (`WUDFHost High >= 13`, etc.) stay on the opposite bank of `E1` (`E1_Right = 3072`: `Core 10, 11`, `EcoQoS = Off`). This lifts the gray veil off white highlights, merges clashing `R/G` sub-channels into pure sunlit yellow, and eliminates gradient banding.
+
+### 2. Audio, Central Media Junction & Phase Transparency (`Acoustic Coherence`)
+* **Central Media Junction (`Core 3 ↔ Core 4`) & Through-Line `audiodg` Access (`12304`):**  
+  * `Intel Smart Sound DSP` and `NVIDIA HDMI Audio` interrupts sit at the center of the `P-Core` array on `Core 4` (`0x10`), meeting the video stream on `Core 3` with zero bursty interrupt noise.
+  * `audiodg.exe` receives a client-directed soft corridor **`12304` (`0x3010`: `Core 4, 12, 13`, `EcoQoS = Off`)** without `Hard Affinity` (protecting child `APO` threads), while audio suppliers (`DAX3API`, `IntelAudioService`, active `RtkAudUService64`) and **6 shielded system `svchost`** processes (`DPS`, `InventorySvc`, `camsvc`, `whesvc`, `Winmgmt`, `netprofm`) stay on the right edge of `E2` (`E2_Right = 49152`: `Core 14, 15`, `EcoQoS = Off`) on a short `ALPC` bus path.
+
+### 3. Input, Inverted `E3` Cluster & Controlled System Drain (`E4` $\rightarrow$ `Core 7 NVMe`)
+* **Right Peripheral Wing (`Core 5..7`):** Bursty interrupt controllers follow an inverse energy gradient toward the right Maintenance Pole: `Intel USB 3.20 xHCI` (`Core 5 = 0x20`) $\rightarrow$ `Intel Wi-Fi 6E AX211 + Ethernet` (`Core 6 = 0x40`) $\rightarrow$ `Samsung NVMe MSI-X` (`Core 7 = 0x80`).
+* **Inverted `E3` & Dual Bridges:** Heavy shell processes and game launchers sit closer to the media domains (`E3_Left = 196608`: `Core 16, 17`), while tactile input (`TextInputHost`, `AsusHotkey`, `AsusPTPService`, `ShellHost`, dynamic `ctfmon`) occupies a clean dedicated lane (`E3_Right = 786432`: `Core 18, 19`, `EcoQoS = Off`), isolated from `USB` (`Core 5`) and unidirectional control bridges/overlays (`199680` = `Core 10,11,16,17` and `245760` = `Core 14,15,16,17`), yet stitched seamlessly via the bidirectional text bridge **`fontdrvhost = 986894` (`Core 1,2,3,8,9,16,17,18,19`)**.
+* **Controlled System Drain (`E4` $\rightarrow$ `Core 7 NVMe`):** Background disk services (`SearchIndexer`, `OneDrive`, `OneDrive.Sync.Service`, `RstMwService`) drain directly onto their hardware client `Core 7` (**`4194432` = `Core 7, 22`**), while `WMI` infrastructure uses the cascade **`6291456` (`Core 21, 22`)**, pulling system I/O noise away from the center while **12 sleeping updaters and loggers** are suppressed at `0 ms` via native `IFEO (Idle + IoPriority = 0)`.
+
+---
+
+## IV. Five Core Engineering Principles of Citadel (`v14.0 FINAL`)
+
+### Principle 1. Differentiated Isolation, Scheduler Freedom & Client-Directed Boundaries
+* Active **Executors** receive **soft rails (`CPU Sets`) + disabled power throttling (`EcoQoS = Off`)** — granting a "home address" inside a dedicated cache cluster while preserving dynamic boost agility (*Planned Freedom*).
+* Through-line **client-directed expansion** onto `P-Cores` applies **exclusively to continuous isochronous media streams** (`DWM = 782` and `audiodg = 12304`) and is **strictly prohibited** for bursty input controllers (`USB xHCI`) and media suppliers (`WUDFHost High`, `DAX3API`).
+* Heavy **resident OEM diagnostic collectors** and static 2D viewers (`AsusSystemAnalysis`, `AsusSystemDiagnosis`, `0`, `FSViewer`, `SumatraPDF`, `notepad`) receive **hard locking (`Hard Affinity = 8388608`, `EcoQoS = On`) on the far E-Core (`Core 23`, `BelowNormal`, `Cold = true`)** so analysis scans or page flips never wake `P-Cores`.
+
+### Principle 2. Preemptive Zero-Millisecond Suppression of Bursty I/O Storms
+Periodic updaters and telemetry loggers (**12 agents**) are intercepted by the Windows kernel via native **`IFEO` (`CpuPriorityClass = Idle`, `IoPriority = 0`, no core pinning)** at **`0 ms`** of process creation — with zero resident scripts in RAM and zero `PagePriority` alteration.
+
+### Principle 3. Inviolability of System Keepers & Platform Feedback Loops
+Core OS/network integrity services (`WlanSvc`, `nsi`, `Dnscache`, `CryptSvc`, `StorSvc`, `StateRepository`, `TiWorker`, `TrustedInstaller`), system scanners (`CompatTelRunner`), and thermal/power feedback loops (`ipf_uf`, `esrv_svc`, `mfpmp`, `Bluetooth` in shared `svchost`) remain completely free (`CpuSet = 0 / Auto`, no `IFEO`) so `Thermal Velocity Boost` curves remain intact.
+
+### Principle 4. Fileless Kernel Store, Single Source of Truth & Full Reversibility
+* **Zero Disk Artifacts:** Precompiled `ModernAffinity.dll` (`REG_BINARY`), unified `Routes (-Depth 5)`, and execution blocks live inside `HKLM:\SOFTWARE\Citadel` protected by universal `SID` ACLs (`SYSTEM` and `Administrators`).
+* **Exact Full Backup:** An initial OS baseline snapshot guarantees 100% surgical restoration (`-Rollback`), and porting to foreign hardware begins with a non-destructive dry run (`-WhatIf`). Standalone `Extras` NTFS modules (`HotZones_NoIndex_ACL` and `DiskCompact_MFT`) remain available for any PC, including dual-core machines.
+
+### Principle 5. Scaling Two-Pole Mirror Topology to `HT/SMT`, `AMD Ryzen (CCD/CCX)` & Homogeneous CPUs
+* **Enabled `Hyper-Threading / SMT`:** Always pair both logical threads of a physical core as an indivisible bitmask unit (e.g., `P0 = 0x03`, `P1 = 0x0C`).
+* **Chiplet Architecture (`AMD Ryzen CCD0 / CCD1 / 3D V-Cache`):** Place the `P-Core` wings and central media junction (Video left $\leftrightarrow$ Audio right) plus clean `Core 0` inside the primary latency/gaming chiplet `CCD0` (`3D V-Cache` CCD if present), while routing `E`-equivalent background clusters, shell/input, system drainage, and `NVMe IRQs` onto `CCD1` (or far `CCX` cores on single-CCD Ryzen).
+* **Homogeneous CPUs Without E-Cores (6–8 Uniform Cores) & Dual-Core PCs:** Leave `P0` (`0x00`) clean, place the Video (`P1–P2`) $\leftrightarrow$ Audio (`P3`) junction in the center, and move bursty controllers (`USB`, `Network`, `NVMe`) plus disk drainage to the far right cores (`P4–P5`); on dual-core PCs, apply zero core masks (`CpuSet = 0`) and rely on AC bus continuity, `MPO Off`, `Grayscale AA`, `IFEO IoPriority = 0`, and `NTFS Extras`.
+---
+
+## V. Seven-Class Functional Role Metamodel (`v14.0 FINAL`)
+
+> **Methodological Foundation:** The 7-Class Metamodel is a **Citadel engineering overlay**, not an official Microsoft process taxonomy. It builds directly upon documented Windows kernel mechanisms (`Session 0 Isolation`, `UMDF Driver Host`, `svchost` splitting above `3.5 GB RAM`, `Processor Groups`) while defining **silicon execution roles**.  
+> **Architectural Nuances of Key Nodes:**
+> * **`dwm.exe` (Class 1):** Compositor of the *entire graphics stack* (`dGPU + iGPU + WUDFHost`), which is why its through-line mask `782` spans `dGPU` cores (`Core 1,2`), `iGPU` (`Core 3`), and `E1_Left` (`Core 8,9`).
+> * **`audiodg.exe` (Class 1):** Isolated **audio engine and third-party `APO` host** (`Dolby`/`Realtek`), not a monolithic process — `Hard Affinity` is banned because it constricts child `APO` threads.
+> * **`igfxEM` & `AsusOSD` (Class 3):** Control **UI overlays**; placing them in `199680` (`Core 10,11,16,17`) is a deliberate balance between shell UI responsiveness and isolation from `DWM` `P-Cores`.
+> * **`WUDFHost` & 6 Shielded `svchost` (Class 4):** `WUDFHost` is a `UMDF` driver host servicing client `IRQs` behind the executor; the 6 isolated `svchost` instances (`DPS`, `InventorySvc`, `camsvc`, `whesvc`, `Winmgmt`, `netprofm`) result from native Windows service splitting (`SvcHostSplitDisable = 0` when `RAM > 3.5 GB`).
+> * **`WmiPrvSE` (Class 5) & `PresentMonService` (Class 7):** `WmiPrvSE` stays in `Eco = Auto` to avoid throttling system WMI queries (including the Auditor); `PresentMonService` is an external `Observer` (ideally not run residently; if active, held in `E4_L20 = 1048576`).
+
+| # | Functional Role | Member Nodes (`v14.0 FINAL`) | Engineering Policy & Exact Cores | Empirical Rationale |
+| :--- | :--- | :--- | :--- | :--- |
+| **1** | **Executors** | Produce final output: `dwm` (`782`), `audiodg` (`12304`), desktop shell (`explorer`, `sihost`, `ApplicationFrameHost`, `SearchHost` [UI search host], `SecurityHealthSystray`, `StartMenuExperienceHost`, dynamic `RuntimeBroker` & `ShellExperienceHost` when `Session > 0`), tactile input (`TextInputHost`, `AsusHotkey`, `AsusPTPService`, `ShellHost`), launchers, games, and browsers. | **Through-Line Soft `CPU Sets`:**<br>• `DWM`: `782` (`Core 1,2,3,8,9`, `Eco = Auto`)<br>• `audiodg`: `12304` (`Core 4,12,13`, `Eco = Off`)<br>• `E3_L` (Shell): `196608` (`Core 16,17`, `Eco = Off`; launchers `Eco = Auto`)<br>• `E3_R` (Input): `786432` (`Core 18,19`, `Eco = Off`)<br>• Games/Browsers: `CpuSet = 0` (all 24 threads). | Direct client access eliminates intermediate staging hops while preserving `Thread Director` and `Mojo IPC` freedom. |
+| **2** | **Hardware Clients & Poles** *(IRQ Gateways)* | Hardware traffic attractors (interrupt controllers, not processes): `dGPU RTX 4060` (`0x06`), `iGPU Intel UHD` (`0x0E`), `Audio DSP / HDMI` (`0x10`), `USB xHCI` (`0x20`), `Wi-Fi 6E / Ethernet` (`0x40`), `Samsung NVMe` (`0x80`). | **Mirror `P-Core` Axis (`DevicePolicy = 4`):**<br>• `Core 0` (`0x00`): clean system anchor<br>• Left: `Core 1+2` (`0x06`), `Core 1+2+3` (`0x0E`)<br>• Center: `Core 3 ↔ Core 4` (`0x10`)<br>• Right: `Core 5` (`0x20`) $\rightarrow$ `Core 6` (`0x40`) $\rightarrow$ `Core 7` (`0x80`). | Separates the two primary poles (`dGPU` and `NVMe`) to opposite flanks and unites quiet isochronous streams at the center. |
+| **3** | **Bridges & UI Overlays** *(Duplex / Simplex & Shell Overlays)* | Stitch session and driver domains: bidirectional text rasterizer (`fontdrvhost`) & text framework (`ctfmon` when `Session > 0`, `Dyn = true`), unidirectional driver bridges (`NVDisplay *Session*`, `RtkAudUService64 *-background*`), and control UI overlays (`igfxEM`, `AsusOSD`). | **Dual-Stream Separation:**<br>• `fontdrvhost` (`Duplex`): `986894` (`Core 1,2,3,8,9,16,17,18,19`, `Eco = Auto`)<br>• `ctfmon` (`Duplex`, `Session > 0`): `786432` (`Core 18,19`, `Eco = Off`)<br>• Display Bridges/Overlays (`Simplex`): `199680` (`Core 10,11,16,17`, `Eco = Off`)<br>• Audio Bridge (`Simplex`): `245760` (`Core 14,15,16,17`, `Eco = Off`). | Closes the *Input $\leftrightarrow$ Output* typing loop while isolating the `E3_Right` tactile lane from unidirectional state commands. |
+| **4** | **Media Suppliers & Driver Hosts** | Service hardware paths *behind* executors: `WUDFHost` (`BasePriority >= 13`), `igfxCUIService`, `IntelCpHDCPSvc`, `IntelCpHeciSvc`, `OneApp.IGCC.WinService`, `ASUSSmartDisplayControl` (`E1_R`); `DAX3API`, `IntelAudioService`, active `RtkAudUService64`, and **6 shielded `svchost`** (`E2_R`). | **Right Banks of `E1/E2` `L2` Clusters (`Eco = Off`, banned from `P-Cores`):**<br>• `E1_Right`: `3072` (`Core 10,11`, `Eco = Off`)<br>• `E2_Right`: `49152` (`Core 14,15`, `Eco = Off`). | Suppliers and driver hosts sit behind executors on a short `ALPC` bus path without competing against `DWM` or `audiodg`. |
+| **5** | **System Infrastructure** | System monitoring hosts and service containers: `WmiPrvSE`, `WmiApSrv`, `unsecapp`, `SurSvc`, `collector_service`, `ipf_helper`, `ipfsvc`, `IntelSoftwareAssetManagerService`, `telemetry_agent` (`E4_L21`), plus standard `WUDFHost` (`< 13`) and primary `NVDisplay.Container` (`E4_L20`). | **Middle `E4` Lanes (`Eco = Auto`):**<br>• `E4_L20`: `1048576` (`Core 20`, `Eco = Auto`)<br>• `E4_L21_Cascade`: `6291456` (`Core 21,22`, `Eco = Auto`). | Isolates WMI and container queries from media clusters `E1..E3` while keeping WMI responsive (`Eco = Auto`). |
+| **6** | **Dampers & System Drain** *(6A Cold, 6B Drain, 6C IFEO)* | **`6A (Cold)`:** `AsusSystemAnalysis`, `AsusSystemDiagnosis`, `0`, `FSViewer`, `SumatraPDF`, `notepad`.<br>**`6B (Drain & E4_L23)`:** disk services `SearchIndexer`, `OneDrive`, `OneDrive.Sync.Service`, `RstMwService`; background search workers `SearchProtocolHost`, `SearchFilterHost`, brokers `DataExchangeHost`, `backgroundTaskHost`, `FileCoAuth` (`Session > 0`), and OEM utilities (`AsusSoftwareManager` service in `6B` $\neq$ `AsusSoftwareManagerAgent.exe` in `6C`).<br>**`6C (Sleeping IFEO)`:** exactly 12 sleeping updaters and loggers from `$LowIoAgents`. | • **`6A (Cold)`:** `Hard Affinity = 8388608` (`Core 23`), `BelowNormal`, `Eco = On`, `CpuSet = 0`<br>• **`6B (NVMe Drain)`:** `E4_L22 = 4194432` (`Core 7,22`, drains onto client `NVMe Core 7`) and `E4_L23 = 8388608` (soft `Core 23`, shares core with hard `Cold`)<br>• **`6C`:** native `IFEO (Idle + IoPriority = 0)` with zero masks. | Pulls background disk I/O toward the `NVMe` pole (`Core 7`) and suppresses I/O bursts at `0 ms` with `0 MB RAM` footprint. |
+| **7** | **Keepers & Observers** | **Keepers & Feedback Loops:** `WlanSvc`, `nsi`, `Dnscache`, `CryptSvc`, `StorSvc`, `StateRepository`, `TiWorker`, `TrustedInstaller`, `ipf_uf`, `esrv_svc`, `mfpmp`, `Bluetooth`.<br>**Observers:** `PresentMonService` (`E4_L20 = 1048576`), `CompatTelRunner` (`Auto`), resident watchers (forbidden). | **Full OS Autonomy (`CpuSet = 0 / Auto`, no `IFEO`);** resident observation prohibited (`0 MB RAM`, `Zero Kernel Trace`). | Protects `Thermal Velocity Boost` curves and network stack integrity; eliminates `Ring Bus` observer noise. |
+
+---
+
+## VI. The Project Formula in One Sentence
+
+> **Symmetric separation of the chip's two primary poles, unidirectional client-directed routing for clean output, and bidirectional closure of the human input-output loop with zero resident controller footprint in memory — allowing every stream to flow along its natural gradient toward its client without reverse propagation.**

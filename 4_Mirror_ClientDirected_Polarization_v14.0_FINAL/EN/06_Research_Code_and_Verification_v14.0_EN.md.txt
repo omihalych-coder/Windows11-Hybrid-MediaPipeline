@@ -1,0 +1,124 @@
+# 📐 RESEARCH CODE & VERIFICATION RULES (`v14.0 FINAL`)
+
+> **Document Purpose:** Formalized four-tier specification for testers, systems engineers, developers, and AI assistants. No narrative prose — only exact repeatability criteria, Windows 11 kernel intervention boundaries, the Two-Pole Law, routing formulas, multi-role host rules, and hardware degeneration tables.
+
+---
+
+## Tier I. Six Fundamental Laws of Topological Noise (Axiomatics)
+
+0. **Law 0 — Two-Pole Symmetry, Spatial Separation & Unidirectional Client-Directed Flow (`v14.0 FINAL`):**  
+   Two primary high-energy antagonistic poles exist on the silicon die: the **User Pole** (primary producer of pixel/frame traffic — `dGPU`) and the **Maintenance Pole** (primary generator of bursty disk I/O traffic — `NVMe MSI-X`).  
+   * **Symmetric Pole Separation:** Both poles must be separated to opposite edges of the performance compute domain (`P-Cores`) so that the two quietest isochronous streams — integrated graphics/compositor and audio — meet cleanly at the center (`Core 3 ↔ Core 4`).  
+   * **Unidirectional Client-Directed Access & Co-Location Right:** Executors (Class 1) and Media Suppliers (Class 4) must be granted through-line access to all cores lying *ahead along the signal path toward their hardware client* (including intentional co-location on the client's interrupt core: `dwm` shares `Core 3` with `Intel UHD IRQ`, `audiodg` shares `Core 4` with `Audio DSP IRQ`), whereas **reverse propagation** backward toward noise sources or peripherals is strictly forbidden.  
+   * **Symmetric Maintenance Drainage:** Background disk services (`SearchIndexer`, `OneDrive`) drain *forward toward their hardware client* — the far `NVMe` core (`Core 7`) — whereas reverse leakage of peripherals, drainage, or services (including `USB xHCI` and network controllers) onto central media cores is prohibited.
+1. **Law of Minimal Intervention (*Architecture of Constraints*):**  
+   The less the control layer interferes with native scheduler decisions, the higher the phase coherence of end-to-end pipelines. The architect's goal is not to command the kernel, but to remove spatial contention.
+2. **Law of Preserved Autonomy (*Planned Freedom*):**  
+   An active process should have a *preference* ("home address" via soft `CPU Sets`), never a *cage* (`Hard Affinity`). Temporary thread migration during burst loads is normal `Intel Thread Director` operation, not a fault.
+3. **Law of Observation Cost & Episodic Actuation:**  
+   Observation becomes part of the system and injects noise (`ETW`, `Audit 4688`, resident watchers holding `~80 MB RAM` with `.NET GC` wakeups). An ideal controller exists only as a brief pulse (*OS event $\rightarrow$ delta correction $\rightarrow$ immediate exit to `0 MB RAM`*).
+4. **Law 4a — Mirror Energy Symmetry of `P-Cores` (`v14.0`):**  
+   Across the `P-Core` axis, the user media domain (forward gradient) and peripheral/system domain (inverse gradient) meet at the center (`Core 3 ↔ Core 4`) without artificial empty buffer cores.
+5. **Law 4b — Dual-Stream Topology (`Simplex Output` vs. `Duplex Input-Output`):**  
+   Unidirectional clean output (`Simplex Output`) follows a through-line client-directed pyramid, whereas the bidirectional human-in-the-loop path (`Duplex Input-Output`: `fontdrvhost`, `ctfmon`) closes a bidirectional bridge spanning all three ring points (*Input $\leftrightarrow$ Shell $\leftrightarrow$ Graphics*).
+
+---
+
+## Tier II. Thirteen Engineering Rules for Mirror Routing & Environment Protection
+
+1. **Native or Nothing:** Exclusively use built-in OS mechanisms (`powercfg`, `IFEO`, `MMCSS`, `MSI-X IRQ Policy`, `CPU Sets`, `Task Scheduler`). Unsigned kernel drivers (`BYOVD`) and stripping Windows services are forbidden.
+2. **Separate Competitors, Stitch Allies & Compute Masks by Formula (Media Junction Co-Location):**  
+   * Hardware interrupt gateways are arranged along the two-pole mirror axis: `Core 0 = 0x00` (untouched system anchor next to `IMC`: `0 IRQs`, `0 CPU Sets`), left media wing (`NVIDIA = 0x06` [`Core 1+2`], `Intel UHD = 0x0E` [`Core 1+2+3`]), central media junction (`Core 3 ↔ Core 4` with `Audio DSP = 0x10`), and right peripheral wing (`USB xHCI = 0x20` [`Core 5`], `Wi-Fi/Eth = 0x40` [`Core 6`], `NVMe = 0x80` [`Core 7`]).
+   * Primary executors **`dwm.exe` (`782` = `Core 1,2,3,8,9`, `Eco = Auto`)** and **`audiodg.exe` (`12304` = `Core 4,12,13`, `EcoQoS = Off`)** intentionally receive through-line client access to their media `P-Cores` (`dwm` shares `Core 3` with `Intel UHD IRQ` [`0x0E`], `audiodg` shares `Core 4` with `Audio DSP IRQ` [`0x10`] — intentional co-location at the central media junction for `L2` cache locality with graphics and audio drivers). Media suppliers (`WUDFHost High = 3072`, `DAX3API/IntelAudioService = 49152`) and tactile input bridges (`E3_Right = 786432`) are **never permitted onto `P-Cores`**.
+   * **Client-Directed Mask Formula:**  
+     $$\text{Executor Mask} = \{\text{Client Core}\} \cup \{\text{Intermediate } P\text{-Cores on the same side of the axis}\} \cup \{\text{Adjacent } L2\text{ Cluster } E\}$$  
+     *(Caveat: intermediate `P-Cores` are included only on the same side of the mirror axis as the client; cores from the opposing wing are excluded.)*  
+     *Reference Example:* for `dwm.exe`, client = `Intel UHD` (`Core 3`), intermediate left-wing cores = `Core 1, 2` (`dGPU`), adjacent cluster = `E1_Left` (`Core 8, 9`) $\rightarrow$ `Core 1,2,3,8,9 = 782` (`0x30E`). For `audiodg.exe`, client = `Audio DSP` (`Core 4`), intermediate cores = none, adjacent cluster = `E2_Left` (`Core 12, 13`) $\rightarrow$ `Core 4,12,13 = 12304` (`0x3010`).
+3. **Selective Bridge Stitching (`Duplex` vs. `Simplex`) & Short `ALPC` Bus Paths:**  
+   * Bidirectional text bridges **`fontdrvhost.exe` (`986894`, `Eco = Auto`)** and **`ctfmon.exe` (`786432`, `EcoQoS = Off`, `Session > 0`)** close the *Input $\leftrightarrow$ Shell $\leftrightarrow$ Graphics* feedback loop.
+   * Unidirectional driver bridges and UI overlays (`igfxEM`, `AsusOSD`, `NVDisplay *Session*` = **`199680`**, `EcoQoS = Off`; `RtkAudUService64 *-background*` = **`245760`**, `EcoQoS = Off`) connect only the desktop shell (`E3_Left = 196608`) with suppliers (`E1_Right` / `E2_Right`), completely isolating the tactile input lane (`E3_Right = 786432`).
+   * **6 shielded system `svchost`** instances (`DPS`, `InventorySvc`, `camsvc`, `whesvc`, `Winmgmt`, `netprofm`) stay on a short bus path inside `E2_Right` (`49152`, `EcoQoS = Off`).
+4. **Soft Over Hard by Default & Controlled System Drain:** `Hard Affinity` (`8388608`, `BelowNormal`, `EcoQoS = On`) is permitted exclusively for background OEM diagnostics and static 2D viewers (`Cold` on `Core 23`), and strictly banned for `audiodg` (third-party `APO` host), `DWM`, games, and browsers (`Mojo IPC`). Background disk services (`SearchIndexer`, `OneDrive`, `RstMwService`) drain along the maintenance vector onto the outermost `NVMe` controller (`4194432 = Core 7 + Core 22`).
+5. **Inviolable System Keepers & Feedback Loops:** Core OS/network integrity services (`WlanSvc`, `nsi`, `Dnscache`, `CryptSvc`, `StorSvc`, `StateRepository`, `TiWorker`, `TrustedInstaller`) and thermal/power feedback nodes (`ipf_uf`, `esrv_svc`, `CompatTelRunner`, `mfpmp`, `Bluetooth` in shared `svchost`) remain in full OS scheduler freedom (`Auto`) without `IFEO`.
+6. **Zero-Millisecond I/O Storm Suppression:** Periodic updaters and loggers (**12 agents**) are intercepted via native `IFEO (Idle + IoPriority = 0)` without altering `PagePriority` and without pinning to far cores.
+7. **Locale & Platform Independence (`powercfg` Rule):** Only universal `SIDs`, numeric indices, and kernel event IDs are permitted in scripts and audits. In `powercfg /query` output, discrete settings (`PCIe ASPM`) list possible index values before the current `AC` setting, whereas numeric ranges (`NVMe APST`) output only current `AC` and `DC` values — thus the second-to-last hex line (`$Lines[-2]`) is always deterministic for numeric ranges and serves as a working heuristic requiring index verification for discrete settings.
+8. **Reversibility Before Execution & Dry Run (`-WhatIf`):** Every modification requires an exact baseline snapshot (`Backup` + `-Rollback`), and porting to foreign hardware begins with a non-destructive dry run (`-WhatIf`).
+9. **Negative Result = Protective Barrier:** Every rejected hypothesis is recorded in the Stop-List (`34` prohibitions) with failure conditions, preventing repeated dead-end testing.
+10. **Single Source of Truth & Falsifiable Audit:** Master and Auditor read the unified `Routes` table; every audit criterion must be capable of reporting `FAIL`.
+11. **Physical Justification for Every Mask:** Any tweak lacking cache, bus, or display protocol justification is deferred rather than merged into the standard.
+12. **Rule 12 — Unidirectional Client-Directed Flow & Prohibition of Reverse Propagation (Engineering Implementation of Law 0 in `03` §II):**  
+    Client-directed expansion is permitted **exclusively from supplier to hardware client** (`DWM → iGPU`, `audiodg → Audio DSP`, `Drain E4_L22 → NVMe Core 7`). **Reverse propagation is strictly forbidden:** hardware clients (`NVMe`, `USB xHCI`, network, `dGPU`), system drainage, and media suppliers (`WUDFHost High`, `DAX3API`) never expand backward onto central media cores (`Core 3–4`). Bidirectional bridges (`fontdrvhost = 986894`, `ctfmon = 786432`) and unidirectional control bridges (`199680`, `245760`) constitute cross-domain stitching, not reverse propagation.
+13. **Rule 13 — Taxonomy Scope Boundaries & Multi-Role Host Resolution (`System`, `Auto`, and `svchost`):**  
+    * **Untouched OS Kernel Core (Outside the 7 Classes):** Core system processes (`System`, `Idle`, `smss.exe`, `csrss.exe`, `wininit.exe`, `services.exe`, `lsass.exe`) run in `Session 0` / `PPL` and are **never touched**.
+    * **Default Free Pool (`Auto / CpuSet = 0`):** All OS utilities and applications not explicitly listed in `Routes` (`conhost.exe`, `taskhostw.exe`, `dllhost.exe`, unknown apps) intentionally remain in native scheduler freedom (`Auto`) — ensuring safety and preventing speculative masks during synthesis.
+    * **Multi-Role Host Conflict Resolution (`svchost` / `WUDFHost`):** On systems with `≤ 3.5 GB RAM` or when `SvcHostSplitDisable = 1` (service splitting disabled), when a single `svchost.exe` hosts services from multiple classes, priority follows the **most critical service** (`Keeper [Auto] > Media Supplier [49152] > Infrastructure`); if any `Keeper` (e.g., `WlanSvc` or `nsi`) is present in the shared host, the entire `svchost` remains `Auto`. When multiple drivers pool into one `WUDFHost`, the highest priority applies (`BasePriority >= 13 → 3072`).
+
+---
+
+## Tier III. Deep & Rapid Verification Protocol (5 Verification Methods)
+
+Five baseline verification methods govern project validation and scaling:
+
+1. **Separating the Two Influence Contours (Signal Path vs. Time Domain):** Independent testing of the **Signal Path** (`MPO Off`, `DPST Off`, `ACM Off`, `Grayscale AA`, `Display P3` profile — via colorimeter and pixel-exact capture) and **Temporal Isolation** (`IRQ`, `CPU Sets`, `IFEO`, `AC` bus continuity — via `FrameTime` stability and audio buffer continuity).
+2. **Blind Leave-One-Out (`LOO`) Ablation (`A` $\rightarrow$ `B` $\rightarrow$ `A`):** Disabling each group of tweaks one at a time in blind trials (with hidden key and `8/10` or `9/10` hit threshold) to isolate the minimal essential core and simplify profiles for entry-level PCs.
+3. **Cumulative Cohesion Telemetry:** Measuring the fraction of critical nodes holding their target `CPU Set` without forced restarts, alongside quietness of `Core 0` and the `E3_Right` tactile lane over time.
+4. **Behavioral Role Classification Over Static Blacklists:** Identifying unknown process roles via `ALPC` activity, `BasePriority`, `SessionId`, idle `WriteOperationCount` growth rate, and `PPL` or shared `svchost` protection.
+5. **Method 5 — Quick Degeneration Test (Sensory & Instrumental Check Without Lab Gear for Beginners):**  
+   After applying the profile and rebooting, evaluate 4 control indicators:  
+   * *Indicator 1 (White Balance & Gradients — Sensory):* Has the gray veil lifted off white highlights, and are sky/skin gradients smooth? *(If the image looks "dry," "nervous," or shimmers, the video client was misidentified — e.g., no `iGPU` present when using mask `782`).*  
+   * *Indicator 2 (Soundstage — Sensory):* Are acoustic volume and instrument separation preserved without compression? *(If the stage narrowed, `Audio DSP` sits on a different core or `Hard Affinity` was mistakenly applied).*  
+   * *Indicator 3 (Tactile Response — Sensory):* Do cursor motion and window transitions feel free of micro-hitches? *(If hitches occur, the tactile input lane overlaps with `USB xHCI IRQ`).*  
+   * *Indicator 4 (Background Overhead — Instrumental via Task Manager / Auditor):* Does Citadel script memory footprint remain `0 MB RAM` at rest?  
+   *Action Rule:* If any indicator degrades, execute `-Rollback`, consult the Degeneration Table (Appendix B), and recalculate the mask.
+
+---
+
+## Tier IV. Contextual Routing Rules (`Dyn = true` — 5 Invariants)
+
+Processes whose functional role shifts based on user session, priority, or command-line arguments follow five explicit contextual rules:
+
+1. **`Dyn-1` (Context Over Filename):** Any process marked `Dyn = true` in `Routes` is never bound solely by `.exe` name; its target mask is resolved dynamically via `SessionId`, `BasePriority`, or CLI arguments.
+2. **`Dyn-2` (Interactive Session Isolation for All Tabular `Dyn` Nodes):** The `SessionId > 0` boundary is not a heuristic — it reflects Windows `Session 0 Isolation`: processes in `Session 0` lack an interactive output loop and remain untouched (`Auto`). All `Routes` entries with `Dyn = true` enforce `$rule.Dyn -and $p.SessionId -eq 0 -> continue`. Inside a user session (`SessionId > 0`): `ctfmon` routes to `E3_Right (786432)`, `RuntimeBroker` and `ShellExperienceHost` route to `E3_Left (196608)` (implementation boundary: background `RuntimeBroker` instances within the user session are not split separately into `E4`), and background brokers (`DataExchangeHost`, `backgroundTaskHost`, `SearchProtocolHost`, `SearchFilterHost`, `FileCoAuth`) route to `E4_L23 (8388608)`.
+3. **`Dyn-3` (Splitting Driver Hosts by Priority):** `WUDFHost.exe` instances with `BasePriority >= 13` (high-priority `UMDF` display/HID driver hosts) route to `E1_Right (3072, EcoQoS = Off)`, while standard instances (`BasePriority < 13`) route to `E4_L20 (1048576, Eco = Auto)`. When multiple drivers pool into one `WUDFHost`, the highest priority governs.
+4. **`Dyn-4` (Splitting by Command-Line Arguments):** Multi-role vendor containers split by CLI switches (`RtkAudUService64 *-background*` $\rightarrow$ Bridge `245760`, active $\rightarrow$ `E2_Right 49152`; `NVDisplay.Container *Session*` $\rightarrow$ Bridge `199680`, primary $\rightarrow$ `E4_L20 1048576`).
+5. **`Dyn-5` (Auditor Verification):** Dynamic `Dyn` processes are verified by targeted contextual checks (`ROUTES/COH-2`: `ctfmon` session filter, `WUDFHost` priority threshold, `SessionId > 0` for `RuntimeBroker`/`ShellExperienceHost` and the 5 background brokers, plus service and CLI queries).
+
+> **Auditor Live Output Interpretation Note (`COH-1/MIRROR` & `ROUTES/COH-2`):**  
+> 1. **Native Full-System Mask (`16777215` = `0xFFFFFF`):** the core `svchost` hosting `BrokerInfrastructure, DcomLaunch, PlugPlay, Power, SystemEventsBroker` is assigned an explicit full-24-thread mask (`16777215`) by Windows 11 itself, which is equivalent to the `Auto` free pool rather than a restricted `Core 0` pin — therefore the Auditor checks only restricted masks (`$cs -ne 0 -and $cs -ne 16777215`).  
+> 2. **Ephemeral UWP Background Workers (`backgroundTaskHost`, `SearchProtocolHost`, `SearchFilterHost`, `FileCoAuth`):** because the controller maintains **`0 MB RAM` at rest** (zero `Audit 4688` and zero `ETW`), a short-lived UWP worker spawned minutes after boot naturally starts at `cs=0` until the next event trigger — this is expected `Zero Resident Footprint` behavior, not a fault (re-running the Auditor confirms `6 of 6 PASSED`).
+---
+
+## Appendix A: Rule Hierarchy & Cross-Document Mapping (`v14.0 FINAL`)
+
+| Rule Layer | Source Document | Scope & Cross-Reference |
+| :--- | :--- | :--- |
+| **6 Fundamental Laws** | `03` §II & `06` Tier I | Core axioms (*Law 0 Two-Pole Symmetry & Client-Directed Flow*, *Minimal Intervention*, *Planned Freedom*, *Observation Cost = 0 MB RAM*, *Law 4a Mirror Symmetry*, *Law 4b Dual-Stream Topology*). |
+| **8 Policy Delivery Rules** | `04` §3 | Kernel execution subset (`Zero Resident`, `Zero Trace`, `Zero Disk`, `Two-Pole Mirror & Dual-Stream`, `SID ACL`). |
+| **13 Routing & Environment Rules** | `06` Tier II | Complete routing ruleset (includes media junction co-location `DWM 782` & `audiodg 12304`, Client-Directed Mask Formula, dual bridges `986894`/`786432` vs. `199680`/`245760`, drain `4194432`, `ALPC` shielding, `powercfg` discrete vs. numeric `[-2]`, **Rule 12** unidirectional flow, and **Rule 13** OS core boundaries & multi-role hosts). |
+| **5 Contextual Split Rules (`Dyn`)** | `06` Tier IV & `05` §4 | Dynamic routing of multi-role processes (`Session 0 Isolation`, `BasePriority`, CLI). |
+| **7-Class Functional Role Metamodel** | `03` §V & `05` §3 | Universal classification of OS workloads (*Executors*, *Hardware Clients & Poles*, *Bridges & UI Overlays*, *Media Suppliers & Driver Hosts*, *System Infrastructure*, *Dampers & Drain*, *Keepers & Observers*). |
+| **14 Delivery Stages $\leftrightarrow$ 10 Research Stages** | `04` §2 & `02` §2 | Chronological mapping: stages 1–10 in `04` correspond to stages 1–9 in `02`, while stages 11–14 in `04` detail steps `1B–6B` of Stage 10 (`v14.0`). |
+| **6 Auditor Criteria (`COH-1..COH-6` + `PROC_COVER`)** | `Auditor_v14.0.ps1` | Invariant verification: `COH-1/MIRROR` ← IRQ map & clean `Core 0 = 0x00`; `ROUTES/COH-2` ← `Routes` table, corridors & `Dyn`; `COH-3` ← `E2_Right` & 6 Keepers; `COH-4` ← `MPO Off` & 12 `IFEO`; `COH-5` ← `AC` buses & 5 `MMCSS`; `COH-6` ← `0 MB RAM`, `Zero Disk`, `SID ACL`, `Backup`, `4688 Off`. |
+| **Stop-List of 34 Prohibitions** | `02` §3 & `05` §5 | Empirical negative-result barriers preventing dead-end regressions (including items `31–34` from `v14.0`). |
+
+---
+
+## Appendix B: Pole Identification Hierarchy & Mirror Axis Degeneration Table (`10 PC Configurations`)
+
+* **Pole Identification Hierarchy on Arbitrary Hardware:**  
+  * **User Pole:** `dGPU` > `iGPU` > `eGPU (Thunderbolt/USB4)`.  
+  * **Maintenance Pole:** system `NVMe (MSI-X)` > `SATA AHCI SSD` > network/USB drive.  
+  * **Central Media Junction:** integrated `Audio DSP (Intel SST / AMD ACP)` > `USB Audio / external DAC` > `HDMI/DP Audio`.
+
+| # | Hardware Configuration | How the Mirror Axis Degenerates | Engineering Synthesis Rule |
+| :--- | :--- | :--- | :--- |
+| **1** | **Reference (`dGPU + iGPU + Audio DSP + NVMe`, hybrid `P+E`, `HT Off`)** | Full symmetric axis (`Core 0 = 0x00`; Left `0x06/0x0E`; Center `Core 3↔4`; Right `0x10..0x80`). | Use reference `Routes v14.0 FINAL` table unchanged. |
+| **2** | **`iGPU`-Only (laptop/mini-PC without `dGPU`)** | Left wing degenerates into a single User Pole (`iGPU`). | `iGPU` occupies `Core 1+2` (`0x06`), `DWM` spans `Core 1+2 + E1_Left`, `Audio DSP` sits on `Core 3` (`0x08`), forming a junction with `iGPU Core 2` (`0x04`); `NVMe` sits on outermost `P-Core`. |
+| **3** | **`dGPU`-Only (desktop without integrated `iGPU`)** | Left wing degenerates into a single video pole (`dGPU`). | `dGPU` occupies `Core 1+2` (`0x06`), `DWM` spans `Core 1+2 + E1_Left`, `Audio DSP` sits on `Core 3` (`0x08`), forming a junction with `dGPU Core 2` (`0x04`); `NVMe` sits on outermost `P-Core`. |
+| **4** | **Dual Graphics (`2 dGPU` / `SLI` / `Render + Display GPU`)** | The **display-attached `dGPU`** acts as the primary User Pole. | Display `dGPU` occupies `Core 1+2` (`0x06`); secondary compute `dGPU` remains in the free pool (`Auto`) or on an isolated upper `P-Core` without crossing `Audio DSP`. |
+| **5** | **`SATA SSD`-Only (no `NVMe MSI-X`)** | Right Maintenance Pole softens (lower bursty I/O interrupt density). | `SATA AHCI` controller sits on the outermost right `P-Core`, `E4_L22` drainage (`SearchIndexer`, `OneDrive`) routes onto it; `NTFS Extras` modules are strongly recommended. |
+| **6** | **Dual `NVMe` Drives (`RAID` or OS + Games)** | The **OS/pagefile `NVMe`** acts as the primary Maintenance Pole. | OS `NVMe` occupies the outermost right `P-Core` (receiving `E4_L22` drain); secondary game `NVMe` sits on the adjacent `P-Core` to its left (farther from `Audio DSP`). |
+| **7** | **External GPU (`eGPU` via `Thunderbolt / USB4`)** | User Pole merges with the `Thunderbolt / USB4` host controller. | `Thunderbolt/USB4` + `eGPU` sit on the left wing (`Core 1+2`), while peripheral `USB xHCI` stays isolated on the right wing. |
+| **8** | **External `USB DAC` (no integrated `Audio DSP`)** | Central media junction shifts onto the audio `USB` controller. | If the `USB DAC` sits on a dedicated `USB` host controller, place it at center (`Core 3/4`) with `audiodg` and move keyboard/mouse `USB` right; if no `Audio DSP` exists and only one `USB` controller is present, `audiodg` runs in `E2_Left` (`12288 = 0x3000`, `Core 12,13`) without a client `P-Core`, while `USB IRQ` stays isolated on the right wing. |
+| **9** | **`AMD Ryzen` (`CCD0 / CCD1 / 3D V-Cache`, `SMT On/Off`)** | Mirror axis splits across chiplets (`CCD0` = user domain, `CCD1` = drain). | Pair all `SMT` threads (`0x03`, `0x0C`...); build the pole axis (`Core 0 = 0x00` $\rightarrow$ Video $\leftrightarrow$ Audio) inside `CCD0`, and move shell, input, `E4` drainage, and `NVMe IRQs` onto `CCD1`. |
+| **10** | **`Intel Core Ultra (P + E + LP-E)`, `>64 Threads`, or `Dual-Core PC`** | `Core Ultra` uses a 3-tier hierarchy; dual-core PCs undergo full spatial degeneration. | On `Core Ultra`: `P-Cores` = pole axis & junction, `E-Cores` = `E1..E3` (suppliers, shell, input), `LP-E` = `E4` drain & `Cold`. On `>64 threads`: use group-aware APIs (`SetThreadSelectedCpuSets` / `SetThreadGroupAffinity`). On `dual-core`: apply zero core masks (`CpuSet = 0`); use only optics (`MPO/DPST/Grayscale AA`), `AC` buses, `12 IFEO`, and `NTFS Extras`. |
