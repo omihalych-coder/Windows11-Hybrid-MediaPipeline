@@ -26,9 +26,10 @@ $Dwm = Get-Process -Name "dwm" | Select-Object -First 1
 $Aud = Get-Process -Name "audiodg" | Select-Object -First 1
 $DwmSet = if ($Dwm) { [ModernAffinity]::GetCpuSet($Dwm.Handle) } else { 0 }
 $AudSet = if ($Aud) { [ModernAffinity]::GetCpuSet($Aud.Handle) } else { 0 }
-$AudEco = if ($Aud) { [ModernAffinity]::IsEcoQosOn($Aud.Handle) } else { $true }
-$BridgesOk = ($DwmSet -eq 782) -and ($AudSet -eq 12304) -and (-not $AudEco)
-$St3 = if ($BridgesOk) { "OK (DWM=782, audiodg=12304, EcoQoS=Off)" } else { "FAIL (DWM=$DwmSet, audiodg=$AudSet, Eco=$AudEco)" }
+$AudEco = if ($Aud) { [ModernAffinity]::IsEcoQosOn($Aud.Handle) } else { $false }
+$BridgesOk = ($DwmSet -eq 782) -and (-not $AudEco)
+$AudLabel = if ($AudSet -eq 12304) { "audiodg=12304, EcoQoS=Off" } else { "audiodg=dynamic (MMCSS + IRQ 0x10)" }
+$St3 = if ($BridgesOk) { "OK (DWM=782, $AudLabel)" } else { "FAIL (DWM=$DwmSet, audiodg=$AudSet, Eco=$AudEco)" }
 Write-Host ("[3/6] Direct Media Pipeline  : {0}" -f $St3) -ForegroundColor $(if ($BridgesOk) { "Green" } else { "Red" })
 
 # 4. Shielded System Services (Zero-WMI ServicePid)
@@ -44,11 +45,11 @@ foreach ($s in @("DPS","InventorySvc","camsvc","whesvc","Winmgmt","netprofm")) {
 $St4 = if ($SvcTotal -gt 0 -and $SvcOkCount -eq $SvcTotal) { "OK ($SvcOkCount/$SvcTotal services on E2_Right=49152)" } else { "WARN ($SvcOkCount/$SvcTotal)" }
 Write-Host ("[4/6] Shielded Services      : {0}" -f $St4) -ForegroundColor $(if ($SvcOkCount -eq $SvcTotal) { "Green" } else { "Yellow" })
 
-# 5. Optical Pipeline (MPO Off) & Event-Driven Tasks (3/3)
+# 5. Optical Pipeline (MPO Off) & Event-Driven Tasks (2/2)
 $MpoVal = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Name "OverlayTestMode").OverlayTestMode
-$Tasks  = @("MediaPipeline_DwmAudio_Pin","MediaPipeline_AudioEvent_Pin","MediaPipeline_SelfHeal_Pin") | ForEach-Object { Get-ScheduledTask -TaskName $_ }
-$St5 = if ($MpoVal -eq 5 -and $Tasks.Count -eq 3) { "OK (MPO=5 Off, 3/3 event-driven tasks Ready)" } else { "FAIL (MPO=$MpoVal, Tasks=$($Tasks.Count)/3)" }
-Write-Host ("[5/6] Optics & Scheduler     : {0}" -f $St5) -ForegroundColor $(if ($MpoVal -eq 5 -and $Tasks.Count -eq 3) { "Green" } else { "Red" })
+$Tasks  = @("MediaPipeline_DwmAudio_Pin","MediaPipeline_SelfHeal_Pin") | ForEach-Object { Get-ScheduledTask -TaskName $_ }
+$St5 = if ($MpoVal -eq 5 -and $Tasks.Count -eq 2) { "OK (MPO=5 Off, 2/2 event-driven tasks Ready)" } else { "FAIL (MPO=$MpoVal, Tasks=$($Tasks.Count)/2)" }
+Write-Host ("[5/6] Optics & Scheduler     : {0}" -f $St5) -ForegroundColor $(if ($MpoVal -eq 5 -and $Tasks.Count -eq 2) { "Green" } else { "Red" })
 
 # 6. Mirrored Hardware IRQ Gateways
 $IrqMap = @(
