@@ -1,0 +1,276 @@
+================================================================================
+01. АРХИТЕКТУРА И КОНСТИТУЦИЯ ЗАКОНОВ ЗЕРКАЛЬНОЙ КОГЕРЕНТНОСТИ
+Релиз: Citadel v15.5 GOLD — «Phase-Coherent Isochronous / Zero-WMI / FreeAudio0»
+Эталонный кремний: 8P (HT Off, потоки 0..7) + 16E в 4 L2-кластерах (потоки 8..23)
+================================================================================
+
+1. СМЕНА ПАРАДИГМЫ: ОТ БОРЬБЫ ЗА ЗАДЕРЖКИ К ФАЗОВО-КОГЕРЕНТНОЙ СРЕДЕ
+--------------------------------------------------------------------------------
+Классическая оптимизация Windows строится вокруг снижения средних задержек
+(Latency) или удержания максимальных частот любой ценой (EcoQoS = Off на все
+процессы, жёсткий ProcessorAffinity, агрессивная парковка ядер).
+
+Серия слепых A/B-экспериментов и инструментальных замеров на гибридной платформе
+Intel Core (24 потока: 8P без SMT [Core 0..7] + 16E в 4 L2-модулях [Core 8..23],
+240 Гц панель 8-bit + FRC) показала, что причина микро-мерцаний, «мути» (haze),
+«цифрового блеска» в звуке, красного перекоса WCG и ступенчатых градиентов
+заключается не в нехватке вычислительной мощности, а в нарушении непрерывности
+критического пути вывода, snoop-конкуренции (MESIF) на кольцевой шине L3,
+фазовых биениях и нелинейных шейдерных преобразованиях цвета.
+
+Цель архитектуры Citadel v15.5 GOLD — ФАЗОВО-КОГЕРЕНТНАЯ ИЗОХРОННАЯ
+ОПТИМАЛЬНОСТЬ (Phase-Coherent Isochronous Optimality): минимизация дисперсии
+времени доставки кадра (Present p99 - p50) и изохронного аудиопотока при
+сохранении полного параллельного запаса (Headroom) на пиках VBlank (240 Гц) и
+устранении конкуренции на кольцевой шине.
+
+2. ДВУХСЛОЙНАЯ ФИЗИЧЕСКАЯ МОДЕЛЬ МЕРЦАНИЙ И ИСКАЖЕНИЙ
+--------------------------------------------------------------------------------
+Чтобы отделить колориметрию и квантование цвета от работы планировщика ядра,
+источники визуальных и звуковых артефактов делятся на два независимых слоя:
+
+2.1. Слой А — Тракт сигнала (Детерминированное квантование и линейность 1:1)
+  * Временны́е биения на стыке DWM <-> FRC: Панели 8-bit + FRC формируют
+    полутона высокочастотным чередованием оттенков на каждый такт развёртки
+    (4.167 мс при 240 Гц). Если момент подачи кадра (Present) сдвигается на
+    доли миллисекунды, программный дизеринг интерферирует с аппаратным FRC
+    матрицы, порождая стоячую волну, «кипение» текста и плавающую гамму.
+  * Линейный цветовой тракт вывода 1:1 (запрет MPO, ACM, WCG CSC 3x3 и DPST):
+    - OverlayTestMode = 5 отключает аппаратные оверлеи (Multi-Plane Overlay),
+      смешивающие разноформатные слои (YUV видео + RGB интерфейс). Ключ
+      OverlayMinFPS = 0 не используется, так как создаёт избыточную нагрузку
+      на шейдерный конвейер DWM и субъективное «напряжение» картинки.
+    - Фиксация FeatureTestControl = 0x9250 отключает Intel DPST;
+    - Отключение AutoColorManagementEnabled = 0 в MonitorDataStore и очистка
+      кэша нелинейной матрицы 3x3 (OSLinearColorTransformCsc_Wcg_*) в драйвере
+      Intel iGPU устраняют шейдерный пересчёт широкого охвата (WCG) поверх FRC
+      и паразитный красный сдвиг, возвращая 1D/3D LUT в строгий режим 1:1;
+    - Полутоновое сглаживание Grayscale AA (ClearTypeLevel = 0,
+      FontSmoothingType = 1) устраняет субпиксельную цветовую бахрому.
+
+2.2. Слой Б — Временной контур, кэш-домены и запас времени (Slack)
+  * Непрерывность шин (PCIe ASPM = 0, USB = 0, Disk = 0 от сети через
+    powrprof.dll): Исключает штрафы пробуждения шин из состояния L1 (10–500 мкс
+    на ресинхронизацию тактовых генераторов), которые сдвигают фазу кадра и
+    создают ощущение «мути».
+  * Защита кэш-доменов L2/L3 и асимметричная развязка IRQ: Предотвращает
+    вымывание кэш-линий метронома (DWM, AudioDSP) и защищает P-кластер от
+    фонового «дренажа» и дублирования сетевых прерываний.
+
+3. СЛОВАРЬ СЕНСОРНО-АРХИТЕКТУРНЫХ СООТВЕТСТВИЙ
+--------------------------------------------------------------------------------
+  1. Queue Contention / Escape Starvation («Зажатость»):
+     Блокировка однопоточного оркестратора (DWM) в очереди Ready->Running
+     собственными ISR/DPC видеокарты при сжатии до 2 ядер (маска 12 -> рост
+     джиттера p99 в 14 раз: 14 мс против 1 мс при DWM = 140).
+  2. FRC Phase Smearing («Стерильность / зализанность»):
+     Систематическое усреднение полутонов на панелях 8-bit + FRC из-за
+     регулярного микро-сдвига такта Present при отсутствии капсулы побега.
+  3. HF Ring-Bus Beating («Слащавость / ВЧ-биения»):
+     Высокочастотная интерференция тактовых доменов и snoop-трафика MESIF при
+     размещении демпфера DWM на соседнем стопе шины с сетевым IRQ (Core 6 vs 5).
+  4. Bus & L3 Turbulence («Грязь / муть»):
+     Поперечный snoop-трафик на P-кольце от привязанного к P-ядру микшера звука
+     (12304 / 16 -> +54%..+73% паразитного расхода CPU DWM), фоновых служб
+     (Dhcp на Core 4) и парных сетевых IRQ (0x60).
+  5. WCG CSC Color Shift («Красный перекос / шейдерный сдвиг 3x3»):
+     Нелинейное перекрёстное смешивание RGB-каналов матрицей Wide Color Gamut
+     (OSLinearColorTransformCsc_Wcg_*) и AutoColorManagementEnabled = 1 при
+     отключённом MPO (OverlayTestMode = 5).
+
+4. ПАСПОРТ ЭТАЛОННОГО КРЕМНИЯ И ЗЕРКАЛЬНАЯ КАРТА 24 ПОТОКОВ (v15.5 GOLD)
+--------------------------------------------------------------------------------
+Эталонная аппаратная топология (24 логических потока, 1 процессорная группа):
+
+  * P-кластер (EfficiencyClass = 1, SMT выключен, 8 физических однопоточных
+    ядер с приватными L2-кэшами на высокоскоростном сегменте Ring Bus):
+      - Core 0  [0x01 / 1]    : Системный громоотвод (таймеры ОС, 0 PCI IRQ).
+      - Core 1  [0x02 / 2]    : Общий вход графики (dGPU 0x06 + iGPU 0x0E).
+      - Core 2  [0x04 / 4]    : Горячий L2-тандем iGPU/dGPU + DWM (140).
+      - Core 3  [0x08 / 8]    : Горячий L2-кэш iGPU (0x0E) + DWM (140).
+      - Core 4  [0x10 / 16]   : Стерильная комната AudioDSP IRQ (0x10, 0 клиентов).
+      - Core 5  [0x20 / 32]   : Одиночный L2-якорь сети (NetMaster / NetDual0) + Dhcp (96).
+      - Core 6  [0x40 / 64]   : Топологический воздушный зазор шины (0 IRQ, 0 тяжести, Dhcp 96).
+      - Core 7  [0x80 / 128]  : Стерильная капсула побега DWM (140, 0 IRQ, 0 соседей).
+
+  * E-кластеры (EfficiencyClass = 0, 16 физических однопоточных ядер в 4
+    независимых L2-модулях по 4 ядра):
+      - E_Mod1 (Core 8..11):
+          E1_Left  [Core 8..9   / 768]      -> Монолитный символьный рендер fontdrvhost (Eco=Auto).
+          E1_Right [Core 10..11 / 3072]     -> Высокоприоритетный дисплей (WUDFHost >= 13, igfx*, Eco=Off).
+      - E_Mod2 (Core 12..15):
+          E2_Left  [Core 12..13 / 12288]    -> Холодный L2-резерв для свободного audiodg (0, Eco=Off).
+          E2_Right [Core 14..15 / 49152]    -> Изолированный аудио-блок: RtkAudUService64 (S0 и S>0
+                                               Bridge_Audio = 49152), DAX3API, IntelAudioService,
+                                               экранированные svchost (DPS, InventorySvc) [Eco=Off].
+      - E_Mod3 (Core 16..19 — Пояс «Боковых шлюзов» / Side Doors):
+          E3_Left  [Core 16..17 / 196608]   -> Боковой сетевой и оболочечный шлюз: Ethernet RSS
+                                               (Base=16, Max=2, ClosestStatic) + WlanSvc (196608;
+                                               при DualNet = 65536 на Core 16, уступая Core 17 под
+                                               NetDual1 = 0x000002), оболочка Windows и лаунчеры.
+          E3_Right [Core 18..19 / 786432]   -> Периферия ввода: USB xHCI #1 HID/Audio (Core 18 = 0x000004),
+                                               USB xHCI #2 (Core 19 = 0x000008), ctfmon, TextInputHost,
+                                               AsusPTPService, AsusHotkey, ShellHost.
+      - E_Mod4 (Core 20..23 — Трёхступенчатый дренажный контур):
+          E4_L20   [Core 20 / 1048576]      -> Primary NVMe IRQ (0x000010), NVDisplay S0, фон WUDF (< 13).
+          E4_L21   [Core 21 / 2097152]      -> Изолированная ступень WMI (Winmgmt, WmiPrvSE) и датчиков.
+          E4_Right [Core 22..23 / 12582912] -> Тяжёлый дренаж, Secondary NVMe IRQ (Core 23 = 0x000080)
+                                               и класс Cold (8388608, Core 23, BelowNormal + Eco=On).
+
+  * Свободный контур планировщика (CpuSet = 0):
+      - audiodg.exe (CpuSet = 0, EcoQoS = Off) -> FreeAudio0 (свободный полёт Thread Director).
+      - mfpmp.exe   (CpuSet = 0, EcoQoS = Auto) -> Защищённый DRM-конвейер без зажатия.
+5. КАНОНИЧЕСКАЯ КОНСТИТУЦИЯ МАРШРУТИЗАЦИИ (9 ЗАКОНОВ И 10 ИНВАРИАНТОВ)
+--------------------------------------------------------------------------------
+5.1. Девять фундаментальных законов v15.5 GOLD
+
+ЗАКОН 1. О свободе переменной морфологии (FreeAudio0):
+  Асинхронные процессы, дерево рабочих потоков которых динамически меняется
+  под входной поток (APO-цепи звука в audiodg.exe) и которые имеют буфер
+  >= 1 мс и приоритет MMCSS High, освобождаются с P-кластера (CpuSet = 0,
+  EcoQoS = Off). Их аппаратный контроллер (AudioDSP MSI-X IRQ = 0x10) жёстко
+  фиксируется на стерильном P-ядре (Core 4) без программных клиентов.
+
+ЗАКОН 2. О капсуле побега детерминированного оркестратора (DWM = 140):
+  Однопоточному синхронному оркестратору VBlank (dwm.exe, EcoQoS = Auto)
+  запрещено как свободное планирование (CpuSet = 0), так и сжатие до ядер
+  ISR/DPC графики (маска 12). Маска DWM вычисляется как горячий L2-кэш
+  ведущего iGPU (без входного ядра dGPU Core 1) плюс ровно одно стерильное
+  P-ядро-демпфер с 0 IRQ в другом L2-домене P-кластера (Core 2, 3, 7 -> 140).
+
+ЗАКОН 3. О топологическом воздушном зазоре шины (topoDist >= 2 / 0xC1):
+  Между якорем пачечного периферийного IRQ (Сеть Core 5 = 0x20) и капсулой
+  побега DWM (Core 7) обязан сохраняться минимум один транзитный буферный
+  узел шины без внешних IRQ и тяжёлых процессов (Core 6 -> запрет IRQ 0xC1),
+  исключающий ВЧ-биения тактовых доменов и snoop-трафика MESIF. Единственное
+  допустимое исключение на транзитном узле — редкий однодоменный клиент Dhcp
+  (< 1 пробуждения/час, изолированный ALPC RPC) в паре с Core 5 (маска 96).
+
+ЗАКОН 4. Об одиночном L2-якоре периферийного MSI-X (popcount(IRQ) == 1):
+  Аппаратные прерывания периферии (Сеть 0x20, Аудио 0x10, USB, NVMe)
+  назначаются строго на 1 логический поток (кроме асимметричного перекрытия
+  dGPU 0x06 и iGPU 0x0E на Core 1..3). Многопоточная сборка пакетов (NDIS RSS
+  Base=16 Max=2 и служба WlanSvc) выносится в боковой шлюз E3_Left (196608).
+  При одновременной работе двух сетей (DualNet) второй адаптер получает якорь
+  на Core 17 (0x000002), а WlanSvc сдвигается на Core 16 (65536), сохраняя
+  полную неприкосновенность буферного Core 6 и демпфера Core 7.
+
+ЗАКОН 5. О монолитности L2-переходов, непрерывности шин и линейности цвета 1:1:
+  Символьный рендер (fontdrvhost = 768, EcoQoS = Auto) замыкается строго
+  внутри одного 2-поточного L2-подблока E1_Left (Core 8..9, единый индекс LLC,
+  без пересечения границы P <-> E). Все переходы P -> E однонаправлены.
+  От сети (AC): PCIe ASPM = 0, USB Suspend = 0, Disk Idle = 0, MPO отключён
+  (OverlayTestMode = 5 без OverlayMinFPS), GlobalTimerResolutionRequests = 1,
+  линейный цветовой тракт 1:1 (Intel DPST Off = 0x9250, AutoColorManagementEnabled = 0,
+  очистка нелинейной матрицы OSLinearColorTransformCsc_Wcg_* в драйвере Intel).
+
+ЗАКОН 6. О симплекс-мостах, Priority Inheritance Guard и Control-Plane:
+  - Драйверные агенты с разделением по сессиям разделяются по SessionId:
+    Session 0 уходит в свой профильный домен (NVDisplay -> Core 20;
+    RtkAudUService64 -> E2_Right [49152]), пользовательская Session > 0 —
+    в E-шлюзы (Bridge_Disp = 199680; Bridge_Audio = 49152 строго внутри E2_Right,
+    без пересечения с сетевым шлюзом E3_Left).
+  - WUDFHost разделяется по BasePriority: >= 13 в E1_Right (3072, Eco=Off),
+    < 13 в E4_L20 (1048576).
+  - Priority Inheritance Guard: все службы и хосты в wait-цепочках DWM и
+    audiodg (дисплейные и аудио-службы, экранированные DPS/InventorySvc)
+    работают с EcoQoS = Off (0).
+  - Control-Plane: WlanSvc -> E3_Left; Dhcp -> 96; bthserv, TimeBrokerSvc,
+    Dnscache и DRM-конвейер mfpmp.exe -> Auto (CpuSet = 0, EcoQoS = Auto).
+
+ЗАКОН 7. О ступенчатом дренаже E_Mod4, IFEO и классе Cold:
+  Дальний кластер E_Mod4 разбит на 3 ступени: Core 20 (Primary NVMe IRQ
+  0x000010 + NVDisplay S0 + фон WUDFHost), Core 21 (изолированный WMI/датчики
+  2097152), Core 22..23 (тяжёлый дренаж 12582912, Secondary NVMe IRQ на
+  крайнем Core 23 [0x000080] и класс Cold [8388608, BelowNormal + EcoQoS = On,
+  жёсткая ProcessorAffinity при > 8T]). Фоновые апдейтеры ограничены через
+  IFEO (CpuPriorityClass = 1, IoPriority = 0).
+
+ЗАКОН 8. О событийной Zero-WMI оркестрации и нативной 64-bit GROUP_AFFINITY:
+  Ноль резидентной памяти в покое (0 МБ RAM), запрет WMI/CIM и постоянных
+  таймеров; защита ветки HKLM:\SOFTWARE\Citadel по SID ACL; управление через
+  нативный C# (ModernAffinity_v155, где SetProcessDefaultCpuSetMasks принимает
+  16-байтную структуру Win32 GROUP_AFFINITY с 64-битной маской ulong Mask) и
+  COM Schedule.Service по событиям ядра (Logon с каскадом 1/5/25/55/95 сек,
+  Kernel-Power 507, SCM 7036 с XPath-фильтром, Display 4101). Диагностические
+  аудио-журналы Operational и PlaybackManager отключены.
+
+ЗАКОН 9. О деградации топологии на малых CPU (<= 8 потоков):
+  При <= 8 потоков законы 2–4 последовательно смягчаются (упраздняется
+  транзитный буфер, совмещаются якоря, демпфером становится последнее
+  стерильное ядро, ColdUseHardAffinity = $false), при сохранении монолитности
+  L2 и непрерывности шин AC.
+
+5.2. Десять технических инвариантов
+  1. Единый источник истины (HKLM:\SOFTWARE\Citadel) под защитой SID ACL.
+  2. Ноль резидентной памяти (0 МБ RAM в покое, запуск только по событиям ОС).
+  3. 100% Zero-WMI стек и защита от PCI-призраков IsLive() (cfgmgr32.dll).
+  4. Бесфайловая инъекция ModernAffinity_v155.dll с контролем SHA-256.
+  5. Мягкие CPU Sets (Planned Freedom) при ProcessorAffinity = AllCoresMask.
+  6. Тихие аудио-журналы (Audio/Operational = Off, Audio/PlaybackManager = Off).
+  7. Отключённый аудит процессов (4688).
+  8. Неперезаписываемый слепок отката (Backup, Backup\Irq) для точного -Rollback.
+  9. Прямой линейный оптический тракт 1:1 (OverlayTestMode = 5 без OverlayMinFPS,
+     DPST = 0x9250, AutoColorManagementEnabled = 0, очистка WCG CSC 3x3,
+     Grayscale AA, GlobalTimerResolutionRequests = 1) и IFEO 12/12.
+  10. Защита масштабирования (<= 8T и > 64T) и жёсткий Assert 0xC1 (Core 0/6/7).
+
+6. ЛЕТОПИСЬ СИНТЕЗА И ИНСТРУМЕНТАЛЬНЫХ A/B-ТЕСТОВ (V1 + V2 -> v15.5 GOLD)
+--------------------------------------------------------------------------------
+В процессе проектирования и инструментального A/B-сравнения на реальном железе:
+  * Вариант V1 (одиночный сетевой якорь Core 5 = 0x20, буфер Core 6 без IRQ,
+    Dhcp = 96, DWM = 140, FontDrv = 768, ASPM = 0) одержал победу над
+    консервативным Вариантом V2 (0x60, Dhcp = 16, DWM = 136, ASPM = 2) по
+    плавности движения, чистоте белого и отсутствию ВЧ-«блеска» в звуке.
+  * Инструментальный замер джиттера DWM подтвердил: добавление капсулы побега
+    Core 7 (DWM = 140 против сжатого DWM = 12) снижает джиттер p99 - p50 в
+    14 раз (с 14 мс до 1 мс).
+  * Освобождение микшера audiodg.exe (CpuSet = 0, EcoQoS = Off при жёстком
+    AudioDSP IRQ = 0x10 на Core 4 — закон FreeAudio0) снизило паразитный
+    расход процессорного времени DWM на 42% (с 593.8 мс до 343.8 мс).
+  * Отключение AutoColorManagementEnabled = 0 и очистка кэша нелинейной
+    матрицы OSLinearColorTransformCsc_Wcg_* в драйвере Intel iGPU устранили
+    шейдерный пересчёт 3x3 при выключенном MPO, убрав сдвиг красного канала.
+
+7. МАШИННЫЙ ЯКОРЬ КОНТЕКСТА (AI CONTEXT ANCHOR v15.5 GOLD)
+--------------------------------------------------------------------------------
+architecture: Citadel Mirror Energy Coherence v15.5 GOLD (Phase-Coherent Isochronous / FreeAudio0)
+target_reference: 24T Hybrid (8P HT Off Core 0..7 + 16E in 4x L2-modules Core 8..23, 1 Group)
+win32_cpuset_api: SetProcessDefaultCpuSetMasks via 16-byte GROUP_AFFINITY (ulong Mask)
+invariants:
+  - zero_ram_resident: true (COM Schedule.Service event-driven, 45s timeout, 0 MB RAM)
+  - zero_wmi_and_native_win32: true (powrprof.dll, cfgmgr32.dll IsLive, OpenSCManager, NetworkInterface)
+  - linear_color_pipeline_1_1: true (MPO=5, DPST=0x9250, AutoColorManagementEnabled=0, WCG_CSC_3x3=Cleared)
+  - silent_audio_logs: true (Operational=Off, PlaybackManager=Off)
+  - clean_cores_0xC1: (mask byte0 & 0xC1 == 0 -> Core 0, Core 6 buffer, Core 7 damper free of IRQ)
+  - free_audio_mixer: audiodg CpuSet=0, EcoQoS=Off (hardware AudioDSP IRQ=0x10 pinned to Core 4)
+  - drm_pipeline: mfpmp CpuSet=0, EcoQoS=Auto
+  - soft_cpuset_default: true (ProcessorAffinity = AllMask; hard affinity only for Cold >8T)
+masks_24T:
+  DWM: 140 (Core 2,3,7 — iGPU hot cache + clean Core 7 slack damper, Eco=Auto)
+  audiodg: 0 (FreeAudio0 — Thread Director scheduling across E-cores, Eco=Off)
+  mfpmp: 0 (DRM Auto, Eco=Auto)
+  fontdrvhost: 768 (Core 8..9 — monolithic E1_Left L2 sub-cluster, Eco=Auto)
+  E1_Right: 3072 (Core 10..11 — high-prio WUDFHost >=13, igfxCUIService, Eco=Off)
+  E2_Right: 49152 (Core 14..15 — RtkAudUService64 S0 & S>0 Bridge_Audio, DAX3API, DPS, InventorySvc, Eco=Off)
+  Bridge_Disp: 199680 (Core 10..11, 16..17 — NVDisplay S>0, igfxEM, AsusOSD, Eco=Off)
+  E3_Left: 196608 (Core 16..17 — Ethernet RSS Base=16 Max=2 + WlanSvc [65536 on Core 16 if DualNet] + Shell)
+  E3_Right: 786432 (Core 18..19 — HID/Input, ctfmon, USB xHCI HID/Audio #1=0x000004, #2=0x000008)
+  Net_P_Band: 96 (Core 5..6 — single-domain Dhcp only, away from Audio Core 4, Core 7 free)
+  E4_L20: 1048576 (Core 20 — Primary NVMe IRQ 0x000010, NVDisplay S0, bg WUDFHost <13)
+  E4_L21_WMI: 2097152 (Core 21 — Winmgmt, WmiPrvSE, SurSvc, ipfsvc)
+  E4_Drain: 12582912 (Core 22..23 — SearchIndexer, OneDrive, Vendor bloat, NVMe2 IRQ 0x000080)
+  Cold: 8388608 (Core 23 — EcoQoS=On)
+irq_hex_24T:
+  dGPU: "06"
+  iGPU: "0E"
+  AudioDSP: "10"
+  NetSlave: "20"
+  NetMaster: "20"
+  NetDual0: "20"
+  NetDual1: "000002"
+  UsbSlot1: "000004"
+  UsbSlot2: "000008"
+  Storage: "000010"
+  Storage2: "000080"
+================================================================================

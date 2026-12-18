@@ -1,0 +1,273 @@
+# ==============================================================================
+# 🔍 АУДИТОР ТОПОЛОГИИ И КОГЕРЕНТНОСТИ: CITADEL v15.5 GOLD (100% Zero-WMI)
+# Проверка: Реестр $Topo (15.5 GOLD / SID ACL / ModernAffinity_v155 GROUP_AFFINITY) +
+#           Одиночный L2-якорь сети (IRQ 0x20) + Буфер Core 6 (0xC1 Guard) +
+#           Dhcp=96 + RSS/WlanSvc (196608 / DualNet 65536) + FreeAudio0 (audiodg=0) +
+#           Изолированный Bridge_Audio (RtkBg=49152) + mfpmp=0 + DWM=140 +
+#           FontDrv=768 + Питание шин (ASPM/USB/Disk=0) + Линейный цвет 1:1
+#           (DPST=0x9250, ACM=0, WCG CSC Off) + MPO Off + GlobalTimer=1 +
+#           IFEO 12/12 + AudLogs Off + BypassIO + Чистота HDAUDIO/USB + COM Tasks.
+# ==============================================================================
+$ErrorActionPreference = "SilentlyContinue"
+$RegRoot = "HKLM:\SOFTWARE\Citadel"; $BakIrqKey = "$RegRoot\Backup\Irq"
+$PassCnt = 0; $WarnCnt = 0; $FailCnt = 0
+
+function Write-Check ($Status, $Area, $Detail) {
+    switch ($Status) {
+        "OK"   { $script:PassCnt++; Write-Host ("[ OK ] {0,-24} : {1}" -f $Area, $Detail) -ForegroundColor Green }
+        "WARN" { $script:WarnCnt++; Write-Host ("[WARN] {0,-24} : {1}" -f $Area, $Detail) -ForegroundColor Yellow }
+        "FAIL" { $script:FailCnt++; Write-Host ("[FAIL] {0,-24} : {1}" -f $Area, $Detail) -ForegroundColor Red }
+    }
+}
+
+Write-Host "==============================================================================" -ForegroundColor Cyan
+Write-Host "🔍 ДИАГНОСТИЧЕСКИЙ АУДИТ CITADEL MIRROR ENERGY COHERENCE v15.5 GOLD (Zero-WMI)" -ForegroundColor Cyan
+Write-Host "==============================================================================" -ForegroundColor Cyan
+
+# --- 1. Проверка хранилища $Topo, SID ACL и C#-движка ModernAffinity_v155 ---
+if (-not (Test-Path $RegRoot)) {
+    Write-Check "FAIL" "Реестр Citadel" "Ветка $RegRoot не найдена! Мастер-скрипт не применён."
+    return
+}
+$RegData = Get-ItemProperty $RegRoot
+$Ver = $RegData.Version
+if ($Ver -eq "15.5 GOLD") { Write-Check "OK" "Версия эталона" "$Ver ($($RegData.Description))" }
+else { Write-Check "WARN" "Версия эталона" "Обнаружена '$Ver' вместо '15.5 GOLD'" }
+
+$aclObj = Get-Acl $RegRoot
+$hasAdminSid = $aclObj.Access | Where-Object { try { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544" } catch { $false } }
+if ($aclObj.AreAccessRulesProtected -and $hasAdminSid) {
+    Write-Check "OK" "Защита реестра SID ACL" "Наследование отключено, права SYSTEM/Administrators/Users заданы по SID"
+} else {
+    Write-Check "WARN" "Защита реестра SID ACL" "Нестандартные права доступа на $RegRoot"
+}
+
+if (-not ("ModernAffinity_v155" -as [type])) {
+    if ($RegData.DllBytes) { [System.Reflection.Assembly]::Load([byte[]]$RegData.DllBytes) | Out-Null }
+}
+if ("ModernAffinity_v155" -as [type]) { Write-Check "OK" "Нативный движок C#" "ModernAffinity_v155 (GROUP_AFFINITY) загружен" }
+else { Write-Check "FAIL" "Нативный движок C#" "Класс ModernAffinity_v155 недоступен" }
+
+$ErrCnt = [int]$RegData.LastErrCount
+if ($ErrCnt -eq 0) { Write-Check "OK" "Счётчик ошибок Fast" "LastErrCount = 0" }
+else { Write-Check "WARN" "Счётчик ошибок Fast" "LastErrCount = $ErrCnt" }
+
+$T = $RegData.Topo | ConvertFrom-Json
+if (-not $T) { Write-Check "FAIL" "Паспорт `$Topo" "Не удалось прочитать JSON из реестра"; return }
+
+$ExpectedWlan = if ([uint64]$T.WlanSide -eq 65536) { 65536 } else { 196608 }
+
+$ExpectedMasks = @(
+    @{ Name = "DwmMask (Core 2,3,7)";      Actual = [uint64]$T.Dwm;      Target = 140 },
+    @{ Name = "FontDrvMask (Core 8,9)";    Actual = [uint64]$T.Font;     Target = 768 },
+    @{ Name = "AudiodgMask (Free=0)";      Actual = [uint64]$T.Aud;      Target = 0 },
+    @{ Name = "Bridge_Audio (Core 14,15)"; Actual = [uint64]$T.RtkBg;    Target = 49152 },
+    @{ Name = "WlanSideMask (E3_Left)";    Actual = [uint64]$T.WlanSide; Target = $ExpectedWlan },
+    @{ Name = "DhcpFreePMask (Core 5,6)";  Actual = [uint64]$T.DhcpP;    Target = 96 },
+    @{ Name = "WmiE4Mask (Core 21)";       Actual = [uint64]$T.Wmi;      Target = 2097152 },
+    @{ Name = "DrainE4Mask (Core 22,23)";  Actual = [uint64]$T.Drain;    Target = 12582912 }
+)
+foreach ($em in $ExpectedMasks) {
+    if ($em.Actual -eq $em.Target) { Write-Check "OK" $em.Name "Маска = $($em.Actual)" }
+    else { Write-Check "FAIL" $em.Name "Маска = $($em.Actual) (ожидалось $($em.Target))" }
+}
+
+# --- 2. Проверка питания шин, линейного цвета 1:1 (DPST/ACM/WCG), MPO, Таймера, Шрифтов, IFEO, Аудио-логов и BypassIO ---
+$Scheme = [ModernAffinity_v155]::GetActivePowerScheme()
+if ($Scheme -ne [Guid]::Empty) {
+    $aspm = [ModernAffinity_v155]::ReadAcPower($Scheme, [Guid]"501a4d13-42af-4429-9fd1-a8218c268e20", [Guid]"ee12f906-d277-404b-b6da-e5fa1a576df5", 99)
+    $usb  = [ModernAffinity_v155]::ReadAcPower($Scheme, [Guid]"2a737441-1930-4402-8d77-b2bebba308a3", [Guid]"48e6b7a6-50f5-4782-a5d4-53bb8f07e226", 99)
+    $disk = [ModernAffinity_v155]::ReadAcPower($Scheme, [Guid]"0012ee47-9041-4b5d-9b77-535fba8b1442", [Guid]"6738e2c4-e8a5-4a42-b16a-e040e769756e", 99)
+    if ($aspm -eq 0 -and $usb -eq 0 -and $disk -eq 0) {
+        Write-Check "OK" "Питание шин AC" "PCIe ASPM=0, USB Selective Suspend=0, NVMe Idle=0"
+    } else {
+        Write-Check "FAIL" "Питание шин AC" "ASPM=$aspm, USB=$usb, DISK=$disk (ожидалось 0/0/0)"
+    }
+}
+
+$dwmReg = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\Dwm"
+if ($dwmReg.OverlayTestMode -eq 5 -and $null -eq $dwmReg.OverlayMinFPS) {
+    Write-Check "OK" "MPO (OverlayTestMode)" "5 (Отключено, OverlayMinFPS отсутствует)"
+} else {
+    Write-Check "FAIL" "MPO (OverlayTestMode)" "OverlayTestMode=$($dwmReg.OverlayTestMode), OverlayMinFPS=$($dwmReg.OverlayMinFPS)"
+}
+
+$gtr = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel" -Name "GlobalTimerResolutionRequests").GlobalTimerResolutionRequests
+if ($gtr -eq 1) { Write-Check "OK" "Глобальный таймер ОС" "GlobalTimerResolutionRequests = 1" }
+else { Write-Check "FAIL" "Глобальный таймер ОС" "GlobalTimerResolutionRequests = '$gtr' (ожидалось 1)" }
+
+$intelNode = $null
+foreach ($clsNode in (Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}")) {
+    if ($clsNode.PSChildName -match '^\d{4}$' -and (Get-ItemProperty $clsNode.PSPath).DriverDesc -like "*Intel*") {
+        $intelNode = $clsNode; break
+    }
+}
+if ($intelNode) {
+    $ip = Get-ItemProperty $intelNode.PSPath
+    $ftc = $ip.FeatureTestControl
+    if ($ftc -eq 0x9250) { Write-Check "OK" "Intel DPST / PSR" ("0x{0:X4} (Энергосбережение матрицы отключено)" -f $ftc) }
+    else { Write-Check "WARN" "Intel DPST / PSR" ("Значение 0x{0:X4} (ожидалось 0x9250)" -f $ftc) }
+
+    $wcgLeft = @($ip.PSObject.Properties | Where-Object { $_.Name -like "OSLinearColorTransformCsc_Wcg_*" })
+    if ($wcgLeft.Count -eq 0) { Write-Check "OK" "Intel WCG CSC 3x3" "Отсутствует (линейный цветовой тракт 1:1)" }
+    else { Write-Check "FAIL" "Intel WCG CSC 3x3" "Обнаружен нелинейный сдвиг ($($wcgLeft.Name -join ', '))" }
+}
+
+$acmBad = 0
+foreach ($mon in (Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers\MonitorDataStore")) {
+    if ((Get-ItemProperty $mon.PSPath).AutoColorManagementEnabled -ne 0) { $acmBad++ }
+}
+if ($acmBad -eq 0) { Write-Check "OK" "Windows ACM (WCG)" "AutoColorManagementEnabled = 0 (авто-пересчёт отключён)" }
+else { Write-Check "FAIL" "Windows ACM (WCG)" "Не отключён на $acmBad дисплеях" }
+
+$ct = (Get-ItemProperty "HKCU:\Software\Microsoft\Avalon.Graphics\DISPLAY1" -Name "ClearTypeLevel").ClearTypeLevel
+$fst = (Get-ItemProperty "HKCU:\Control Panel\Desktop" -Name "FontSmoothingType").FontSmoothingType
+if ($ct -eq 0 -and $fst -eq 1) { Write-Check "OK" "Сглаживание шрифтов" "Grayscale AA (ClearTypeLevel=0, FontSmoothingType=1)" }
+else { Write-Check "WARN" "Сглаживание шрифтов" "ClearTypeLevel=$ct, FontSmoothingType=$fst (ожидалось 0 и 1)" }
+
+$LowIoAgents = @("esrv_svc.exe","esrv.exe","AsusSoftwareManagerAgent.exe","telemetry_agent.exe","OneDrive.exe","OneDrive.Sync.Service.exe","msedgewebview2.exe","AsusUpdateChecker.exe","MicrosoftEdgeUpdate.exe","OneDriveStandaloneUpdater.exe","updater.exe","platform_experience_helper.exe")
+$IfeoOk = 0
+foreach ($exe in $LowIoAgents) {
+    $po = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$exe\PerfOptions"
+    if ($po.CpuPriorityClass -eq 1 -and $po.IoPriority -eq 0) { $IfeoOk++ }
+}
+if ($IfeoOk -eq $LowIoAgents.Count) { Write-Check "OK" "IFEO PerfOptions" "$IfeoOk/$($LowIoAgents.Count) агентов в Idle + IoPriority=0" }
+else { Write-Check "FAIL" "IFEO PerfOptions" "Активно только $IfeoOk/$($LowIoAgents.Count) записей" }
+
+$audOp = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-Audio/Operational" -Name "Enabled").Enabled
+$audPm = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-Audio/PlaybackManager" -Name "Enabled").Enabled
+if ($audOp -ne 1 -and $audPm -ne 1) { Write-Check "OK" "Аудио-журналы WINEVT" "Operational=Off, PlaybackManager=Off (0 фонового логирования)" }
+else { Write-Check "FAIL" "Аудио-журналы WINEVT" "Operational=$audOp, PlaybackManager=$audPm (ожидалось 0/0)" }
+
+$bypOut = (fsutil bypassio state $env:SystemDrive) -join " "
+if (($bypOut -match "поддерживается|currently supported|currently enabled") -and ($bypOut -notmatch "не поддерживается|not supported")) {
+    Write-Check "OK" "NVMe BypassIO ($env:SystemDrive)" "Поддерживается и не заблокирован фильтрами"
+} else {
+    Write-Check "WARN" "NVMe BypassIO ($env:SystemDrive)" "Не подтверждён ($bypOut)"
+}
+
+# --- 3. Аудит аппаратных MSI-X IRQ и защита буфера Core 6 / Core 7 / Core 0 ---
+Write-Host "`n--- Аппаратные шлюзы PCI MSI-X IRQ (Zero-WMI Enum\PCI) ---" -ForegroundColor Cyan
+$IrqViolations = 0; $StrayIrq = 0
+foreach ($ven in (Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI")) {
+    if ($ven.PSChildName -notlike "VEN_*") { continue }
+    foreach ($dev in (Get-ChildItem $ven.PSPath)) {
+        if (-not (Test-Path (Join-Path $dev.PSPath "Control"))) { continue }
+        $instId = $dev.PSPath -replace '^.*\\Enum\\',''
+        if ([ModernAffinity_v155]::IsLive($instId)) {
+            $pol = Join-Path $dev.PSPath "Device Parameters\Interrupt Management\Affinity Policy"
+            $mask = (Get-ItemProperty $pol -Name "AssignmentSetOverride").AssignmentSetOverride
+            if ($mask) {
+                $desc = ((Get-ItemProperty $dev.PSPath).DeviceDesc -replace '^.*;','')
+                $hexParts = @()
+                foreach ($b in $mask) { $hexParts += ('{0:X2}' -f $b) }
+                $hex = $hexParts -join ''
+                if (($mask.GetValue(0) -band 0xC1) -ne 0) {
+                    $IrqViolations++
+                    Write-Check "FAIL" "IRQ Инвариант 0xC1" "$desc -> 0x$hex (Задето Core 0, Core 6 или Core 7!)"
+                } else {
+                    Write-Check "OK" "PCI IRQ Шлюз" "$desc -> 0x$hex"
+                }
+            }
+        }
+    }
+}
+foreach ($bus in @("HKLM:\SYSTEM\CurrentControlSet\Enum\HDAUDIO","HKLM:\SYSTEM\CurrentControlSet\Enum\USB")) {
+    foreach ($grp in (Get-ChildItem $bus)) {
+        foreach ($node in (Get-ChildItem $grp.PSPath)) {
+            $instId = $node.PSPath -replace '^.*\\Enum\\',''
+            if ([ModernAffinity_v155]::IsLive($instId) -and (Get-ItemProperty (Join-Path $node.PSPath "Device Parameters\Interrupt Management\Affinity Policy")).AssignmentSetOverride) { $StrayIrq++ }
+        }
+    }
+}
+if ($IrqViolations -eq 0 -and $StrayIrq -eq 0) { Write-Check "OK" "Буфер Core 6 & Core 7" "0 IRQ на Core 0/6/7 и 0 хвостов на HDAUDIO/USB" }
+else { Write-Check "FAIL" "Буфер Core 6 & Core 7" "Нарушений 0xC1=$IrqViolations, хвостов HDAUDIO/USB=$StrayIrq" }
+
+# --- 4. Проверка живых процессов и системных служб ---
+Write-Host "`n--- Живые процессы и службы (CPU Sets & EcoQoS) ---" -ForegroundColor Cyan
+$ProcChecks = @(
+    @{ Name = "dwm";         Mask = [uint64]$T.Dwm;  Eco = $false },
+    @{ Name = "audiodg";     Mask = [uint64]$T.Aud;  Eco = $false },
+    @{ Name = "fontdrvhost"; Mask = [uint64]$T.Font; Eco = $false }
+)
+foreach ($pc in $ProcChecks) {
+    $procs = @(Get-Process -Name $pc.Name)
+    if ($procs.Count -eq 0) { Write-Check "WARN" "Процесс $($pc.Name)" "Не запущен в текущий момент"; continue }
+    $bad = $false
+    foreach ($pr in $procs) {
+        $curM = [ModernAffinity_v155]::GetCpuSet($pr.Handle)
+        $curE = [ModernAffinity_v155]::IsEcoQosOn($pr.Handle)
+        if ($curM -ne $pc.Mask -or $curE -ne $pc.Eco) {
+            $bad = $true
+            Write-Check "FAIL" "Процесс $($pc.Name) [$($pr.Id)]" "CpuSet=$curM (ожид. $($pc.Mask)), EcoQoS=$curE (ожид. $($pc.Eco))"
+        }
+    }
+    if (-not $bad) { Write-Check "OK" "Процесс $($pc.Name) ($($procs.Count) шт)" "CpuSet=$($pc.Mask), EcoQoS=$($pc.Eco)" }
+}
+
+$rtkProcs = @(Get-Process -Name "RtkAudUService64")
+if ($rtkProcs.Count -gt 0) {
+    $rtkBad = $false
+    foreach ($rp in $rtkProcs) {
+        $expM = if ($rp.SessionId -gt 0) { [uint64]$T.RtkBg } else { [uint64]$T.RtkAct }
+        $curM = [ModernAffinity_v155]::GetCpuSet($rp.Handle)
+        $curE = [ModernAffinity_v155]::IsEcoQosOn($rp.Handle)
+        if ($curM -ne $expM -or $curE -ne $false) {
+            $rtkBad = $true
+            Write-Check "FAIL" "RtkAudUService64 [S$($rp.SessionId)]" "CpuSet=$curM (ожид. $expM), EcoQoS=$curE"
+        }
+    }
+    if (-not $rtkBad) { Write-Check "OK" "RtkAudUService64 ($($rtkProcs.Count) шт)" "S0=$($T.RtkAct), S>0=$($T.RtkBg), EcoQoS=False" }
+}
+
+$mfpProcs = @(Get-Process -Name "mfpmp")
+if ($mfpProcs.Count -gt 0) {
+    $mfpBad = $false
+    foreach ($mp in $mfpProcs) {
+        $curM = [ModernAffinity_v155]::GetCpuSet($mp.Handle)
+        $curE = [ModernAffinity_v155]::IsEcoQosOn($mp.Handle)
+        if ($curM -ne 0 -or $curE -ne $false) {
+            $mfpBad = $true
+            Write-Check "FAIL" "Процесс mfpmp [$($mp.Id)]" "CpuSet=$curM (ожид. 0), EcoQoS=$curE (ожид. False)"
+        }
+    }
+    if (-not $mfpBad) { Write-Check "OK" "Процесс mfpmp ($($mfpProcs.Count) шт)" "CpuSet=0, EcoQoS=False (DRM Auto)" }
+}
+
+$SvcChecks = @(
+    @{ Name = "WlanSvc";      Mask = [uint64]$T.WlanSide; Eco = $false },
+    @{ Name = "Dhcp";         Mask = [uint64]$T.DhcpP;    Eco = $false },
+    @{ Name = "Winmgmt";      Mask = [uint64]$T.Wmi;      Eco = $false },
+    @{ Name = "DPS";          Mask = [uint64]$T.Svc;      Eco = $false },
+    @{ Name = "InventorySvc"; Mask = [uint64]$T.Svc;      Eco = $false }
+)
+foreach ($sc in $SvcChecks) {
+    $spid = [ModernAffinity_v155]::ServicePid($sc.Name)
+    if ($spid -le 0) { Write-Check "WARN" "Служба $($sc.Name)" "Остановлена"; continue }
+    $sp = Get-Process -Id $spid
+    $curM = [ModernAffinity_v155]::GetCpuSet($sp.Handle)
+    $curE = [ModernAffinity_v155]::IsEcoQosOn($sp.Handle)
+    if ($curM -eq $sc.Mask -and $curE -eq $sc.Eco) {
+        Write-Check "OK" "Служба $($sc.Name) [PID $spid]" "CpuSet=$curM, EcoQoS=$curE"
+    } else {
+        Write-Check "FAIL" "Служба $($sc.Name) [PID $spid]" "CpuSet=$curM (ожид. $($sc.Mask)), EcoQoS=$curE (ожид. $($sc.Eco))"
+    }
+}
+
+# --- 5. Проверка задач COM Schedule.Service ---
+Write-Host "`n--- Событийный планировщик (COM Schedule.Service) ---" -ForegroundColor Cyan
+$sched = New-Object -ComObject "Schedule.Service"; $sched.Connect()
+$rootFolder = $sched.GetFolder([string][char]92)
+foreach ($tName in @("MediaPipeline_DwmAudio_Pin", "MediaPipeline_SelfHeal_Pin")) {
+    try {
+        $task = $rootFolder.GetTask($tName)
+        if ($task.Enabled) { Write-Check "OK" "Задача $tName" "Активна (State=$($task.State), LastResult=$($task.LastTaskResult))" }
+        else { Write-Check "FAIL" "Задача $tName" "Отключена в планировщике!" }
+    } catch {
+        Write-Check "FAIL" "Задача $tName" "Не найдена в планировщике!"
+    }
+}
+
+Write-Host "`n==============================================================================" -ForegroundColor Cyan
+Write-Host ("ИТОГ АУДИТА v15.5 GOLD:  [OK]: {0}   |   [WARN]: {1}   |   [FAIL]: {2}" -f $PassCnt, $WarnCnt, $FailCnt) -ForegroundColor $(if ($FailCnt -eq 0) { "Green" } else { "Red" })
+Write-Host "==============================================================================" -ForegroundColor Cyan

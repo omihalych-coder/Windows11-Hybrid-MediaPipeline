@@ -1,0 +1,936 @@
+# ==============================================================================
+# 🏛️ CITADEL MIRROR ENERGY COHERENCE v15.5 GOLD ("Phase-Coherent Isochronous / Zero-WMI / FreeAudio0")
+# Reference Silicon: 8P (HT Off, threads 0..7) + 16E in 4 L2-clusters (threads 8..23)
+# Architecture: Single Network L2 Anchor (0x20) + Clean Core 6 Buffer (0xC1 Guard) +
+#               Dhcp=96 + RSS/WlanSvc (196608 / DualNet 65536) + FreeAudio0 (audiodg=0, Eco=Off) +
+#               Isolated Bridge_Audio (49152) + mfpmp=0 + DWM Escape Pod (140) +
+#               1:1 Linear Color (MPO=5, DPST=0x9250, ACM=0, WCG CSC Off) + Zero-CIM COM Tasks.
+# ==============================================================================
+param(
+    [switch]$WhatIf,
+    [switch]$ForceRecompile,
+    [switch]$Rollback
+)
+
+$ErrorActionPreference = "SilentlyContinue"
+$SwTotal = [System.Diagnostics.Stopwatch]::StartNew()
+
+$IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $IsAdmin) {
+    Write-Host "❌ ERROR: Administrator privileges are required (Run as Administrator)." -ForegroundColor Red
+    return
+}
+
+$RegRoot   = "HKLM:\SOFTWARE\Citadel"
+$BackupKey = "$RegRoot\Backup"
+$BakIrqKey = "$BackupKey\Irq"
+
+$AllCitadelTasks = @(
+    "MediaPipeline_DwmAudio_Pin",
+    "MediaPipeline_SelfHeal_Pin",
+    "Citadel_DwmAudio_Pin",
+    "Citadel_SelfHeal_Pin",
+    "Citadel_SidAcl_Init"
+)
+
+function Remove-CitadelTaskCom ($TaskName) {
+    try {
+        $svc = New-Object -ComObject "Schedule.Service"; $svc.Connect()
+        $fld = $svc.GetFolder([string][char]92)
+        $t = $fld.GetTask($TaskName)
+        if ($t) { try { $t.Stop(0) } catch {}; $fld.DeleteTask($TaskName, 0) }
+    } catch {}
+}
+
+function Set-CitadelTaskCom ($TaskName, $RegValueName, $Triggers, $ExecLimit, $Priority, $RestartCount) {
+    $svc = New-Object -ComObject "Schedule.Service"; $svc.Connect()
+    $fld = $svc.GetFolder([string][char]92)
+    try { $old = $fld.GetTask($TaskName); if ($old) { try { $old.Stop(0) } catch {}; $fld.DeleteTask($TaskName, 0) } } catch {}
+
+    $td = $svc.NewTask(0)
+    $td.RegistrationInfo.Description = "Citadel Mirror Energy Coherence v15.5 GOLD ($TaskName)"
+    $td.Principal.UserId    = "NT AUTHORITY\SYSTEM"
+    $td.Principal.LogonType = 5
+    $td.Principal.RunLevel  = 1
+
+    $td.Settings.Enabled                    = $true
+    $td.Settings.AllowDemandStart           = $true
+    $td.Settings.DisallowStartIfOnBatteries = $false
+    $td.Settings.StopIfGoingOnBatteries     = $false
+    $td.Settings.StartWhenAvailable         = $true
+    $td.Settings.ExecutionTimeLimit         = $ExecLimit
+    $td.Settings.Priority                   = $Priority
+    $td.Settings.MultipleInstances          = 2
+    if ($RestartCount -gt 0) {
+        $td.Settings.RestartCount    = $RestartCount
+        $td.Settings.RestartInterval = "PT1M"
+    }
+
+    foreach ($tr in $Triggers) {
+        if ($tr.Type -eq "Logon") {
+            $tObj = $td.Triggers.Create(9)
+            $tObj.Enabled = $true
+        } elseif ($tr.Type -eq "Event") {
+            $tObj = $td.Triggers.Create(0)
+            $tObj.Subscription = $tr.Xml
+            $tObj.Enabled = $true
+        }
+    }
+
+    $act = $td.Actions.Create(0)
+    $act.Path = "powershell.exe"
+    $act.Arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"& ([scriptblock]::Create([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Citadel','$RegValueName',`$null)))`""
+
+    $fld.RegisterTaskDefinition($TaskName, $td, 6, $null, $null, 5) | Out-Null
+}
+
+function Set-CitadelSidAcl {
+    if (-not (Test-Path $RegRoot)) { New-Item $RegRoot -Force | Out-Null }
+    $aclCode = @'
+$rk = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SOFTWARE\Citadel", [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [System.Security.AccessControl.RegistryRights]::ChangePermissions)
+if ($rk) {
+    $acl = $rk.GetAccessControl()
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($r in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) { $acl.RemoveAccessRuleSpecific($r) | Out-Null }
+    $sys = New-Object System.Security.Principal.SecurityIdentifier("S-1-5-18")
+    $adm = New-Object System.Security.Principal.SecurityIdentifier("S-1-5-32-544")
+    $usr = New-Object System.Security.Principal.SecurityIdentifier("S-1-5-11")
+    $inh = [System.Security.AccessControl.InheritanceFlags]"ContainerInherit,ObjectInherit"
+    $prp = [System.Security.AccessControl.PropagationFlags]::None
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule($sys, [System.Security.AccessControl.RegistryRights]::FullControl, $inh, $prp, [System.Security.AccessControl.AccessControlType]::Allow)))
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule($adm, [System.Security.AccessControl.RegistryRights]::FullControl, $inh, $prp, [System.Security.AccessControl.AccessControlType]::Allow)))
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule($usr, [System.Security.AccessControl.RegistryRights]::ReadKey,     $inh, $prp, [System.Security.AccessControl.AccessControlType]::Allow)))
+    $rk.SetAccessControl($acl)
+    $rk.Close()
+}
+'@
+    New-ItemProperty $RegRoot -Name "AclInit" -Value $aclCode -PropertyType String -Force | Out-Null
+    Set-CitadelTaskCom "Citadel_SidAcl_Init" "AclInit" @() "PT30S" 1 0
+    $svc = New-Object -ComObject "Schedule.Service"; $svc.Connect()
+    $t = $svc.GetFolder([string][char]92).GetTask("Citadel_SidAcl_Init")
+    $t.Run($null) | Out-Null
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($t.State -eq 4 -and $sw.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 50 }
+    Remove-CitadelTaskCom "Citadel_SidAcl_Init"
+    Remove-ItemProperty $RegRoot -Name "AclInit" -ErrorAction SilentlyContinue
+
+    $checkAcl = Get-Acl $RegRoot
+    $hasAdmin = $false
+    foreach ($a in $checkAcl.Access) {
+        try { if ($a.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544") { $hasAdmin = $true } } catch {}
+    }
+    if (-not $checkAcl.AreAccessRulesProtected -or -not $hasAdmin) {
+        throw "CRITICAL FAILURE: Failed to verify SID ACL on $RegRoot!"
+    }
+}
+$Code = @'
+using System;
+using System.Runtime.InteropServices;
+
+public class ModernAffinity_v155 {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GROUP_AFFINITY {
+        public ulong Mask;
+        public ushort Group;
+        public ushort Reserved0;
+        public ushort Reserved1;
+        public ushort Reserved2;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PROCESS_POWER_THROTTLING_STATE {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool SetProcessDefaultCpuSetMasks(IntPtr Process, [In] GROUP_AFFINITY[] CpuSetMasks, ushort CpuSetMaskCount);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool GetProcessDefaultCpuSetMasks(IntPtr Process, [Out] GROUP_AFFINITY[] CpuSetMasks, ushort CpuSetMaskCount, out ushort RequiredMaskCount);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool SetProcessInformation(IntPtr hProcess, int ProcessInformationClass, ref PROCESS_POWER_THROTTLING_STATE ProcessInformation, int ProcessInformationSize);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool GetProcessInformation(IntPtr hProcess, int ProcessInformationClass, out PROCESS_POWER_THROTTLING_STATE ProcessInformation, int ProcessInformationSize);
+
+    [DllImport("kernel32.dll")]
+    public static extern ushort GetActiveProcessorGroupCount();
+
+    [DllImport("kernel32.dll")]
+    public static extern uint GetActiveProcessorCount(ushort GroupNumber);
+
+    [DllImport("powrprof.dll")]
+    public static extern uint PowerGetActiveScheme(IntPtr UserRootPowerKey, out IntPtr ActivePolicyGuid);
+
+    [DllImport("powrprof.dll")]
+    public static extern uint PowerReadACValueIndex(IntPtr RootPowerKey, ref Guid SchemeGuid, ref Guid SubGroupOfPowerSettingsGuid, ref Guid PowerSettingGuid, out uint AcValueIndex);
+
+    [DllImport("powrprof.dll")]
+    public static extern uint PowerWriteACValueIndex(IntPtr RootPowerKey, ref Guid SchemeGuid, ref Guid SubGroupOfPowerSettingsGuid, ref Guid PowerSettingGuid, uint AcValueIndex);
+
+    [DllImport("powrprof.dll")]
+    public static extern uint PowerSetActiveScheme(IntPtr UserRootPowerKey, ref Guid SchemeGuid);
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr LocalFree(IntPtr hMem);
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint CM_Locate_DevNodeW(out uint pdnDevInst, string pDeviceID, uint ulFlags);
+
+    [DllImport("cfgmgr32.dll")]
+    public static extern uint CM_Get_Parent(out uint pdnDevInst, uint dnDevInst, uint ulFlags);
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint CM_Get_Device_IDW(uint dnDevInst, char[] Buffer, uint BufferLen, uint ulFlags);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr OpenSCManagerW(string lpMachineName, string lpDatabaseName, uint dwDesiredAccess);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr OpenServiceW(IntPtr hSCManager, string lpServiceName, uint dwDesiredAccess);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    public static extern bool QueryServiceStatusEx(IntPtr hService, int InfoLevel, byte[] lpBuffer, uint cbBufSize, out uint pcbBytesNeeded);
+
+    [DllImport("advapi32.dll")]
+    public static extern bool CloseServiceHandle(IntPtr hSCObject);
+
+    public static bool IsLive(string instanceId) {
+        if (string.IsNullOrEmpty(instanceId)) return false;
+        uint devInst;
+        return CM_Locate_DevNodeW(out devInst, instanceId, 0) == 0;
+    }
+
+    public static string GetParentDeviceId(string instanceId) {
+        uint devInst, parentInst;
+        if (CM_Locate_DevNodeW(out devInst, instanceId, 0) != 0) return null;
+        if (CM_Get_Parent(out parentInst, devInst, 0) != 0) return null;
+        char[] buf = new char[512];
+        if (CM_Get_Device_IDW(parentInst, buf, 512, 0) != 0) return null;
+        return new string(buf).TrimEnd('\0');
+    }
+
+    public static int ServicePid(string svcName) {
+        IntPtr scm = OpenSCManagerW(null, null, 0x0001);
+        if (scm == IntPtr.Zero) return 0;
+        try {
+            IntPtr svc = OpenServiceW(scm, svcName, 0x0004);
+            if (svc == IntPtr.Zero) return 0;
+            try {
+                byte[] buf = new byte[36];
+                uint needed;
+                if (QueryServiceStatusEx(svc, 0, buf, 36, out needed)) {
+                    int state = BitConverter.ToInt32(buf, 4);
+                    int pid   = BitConverter.ToInt32(buf, 28);
+                    return (state == 4) ? pid : 0;
+                }
+                return 0;
+            } finally { CloseServiceHandle(svc); }
+        } finally { CloseServiceHandle(scm); }
+    }
+
+    public static Guid GetActivePowerScheme() {
+        IntPtr ptr;
+        if (PowerGetActiveScheme(IntPtr.Zero, out ptr) == 0 && ptr != IntPtr.Zero) {
+            Guid g = (Guid)Marshal.PtrToStructure(ptr, typeof(Guid));
+            LocalFree(ptr);
+            return g;
+        }
+        return Guid.Empty;
+    }
+
+    public static uint ReadAcPower(Guid scheme, Guid subGroup, Guid setting, uint fallback) {
+        uint val;
+        return (PowerReadACValueIndex(IntPtr.Zero, ref scheme, ref subGroup, ref setting, out val) == 0) ? val : fallback;
+    }
+
+    public static bool WriteAcPowerIfChanged(Guid scheme, Guid subGroup, Guid setting, uint targetVal) {
+        uint curVal;
+        if (PowerReadACValueIndex(IntPtr.Zero, ref scheme, ref subGroup, ref setting, out curVal) == 0 && curVal == targetVal) return false;
+        return PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref subGroup, ref setting, targetVal) == 0;
+    }
+
+    public static void ApplyPowerScheme(Guid scheme) {
+        PowerSetActiveScheme(IntPtr.Zero, ref scheme);
+    }
+
+    public static ulong GetCpuSet(IntPtr hProcess) {
+        ushort req;
+        GROUP_AFFINITY[] ga = new GROUP_AFFINITY[1];
+        if (GetProcessDefaultCpuSetMasks(hProcess, ga, 1, out req) && req >= 1) return ga[0].Mask;
+        return 0;
+    }
+
+    public static bool IsEcoQosOn(IntPtr hProcess) {
+        PROCESS_POWER_THROTTLING_STATE s;
+        if (GetProcessInformation(hProcess, 4, out s, Marshal.SizeOf(typeof(PROCESS_POWER_THROTTLING_STATE)))) {
+            return ((s.ControlMask & 1) != 0) && ((s.StateMask & 1) != 0);
+        }
+        return false;
+    }
+
+    public static void EnsureRoute(IntPtr hProcess, ulong targetMask, int ecoMode) {
+        if (hProcess == IntPtr.Zero) return;
+        ushort req;
+        GROUP_AFFINITY[] curGa = new GROUP_AFFINITY[1];
+        bool okGet = GetProcessDefaultCpuSetMasks(hProcess, curGa, 1, out req);
+        ulong curMask = (okGet && req >= 1) ? curGa[0].Mask : ulong.MaxValue;
+        if (curMask != targetMask) {
+            if (targetMask == 0) {
+                SetProcessDefaultCpuSetMasks(hProcess, null, 0);
+            } else {
+                GROUP_AFFINITY[] newGa = new GROUP_AFFINITY[1];
+                newGa[0].Mask = targetMask;
+                newGa[0].Group = 0;
+                SetProcessDefaultCpuSetMasks(hProcess, newGa, 1);
+            }
+        }
+        PROCESS_POWER_THROTTLING_STATE curEco;
+        int sz = Marshal.SizeOf(typeof(PROCESS_POWER_THROTTLING_STATE));
+        bool hasEco = GetProcessInformation(hProcess, 4, out curEco, sz);
+        uint wantCtrl  = (ecoMode == -1) ? 0u : 1u;
+        uint wantState = (ecoMode ==  1) ? 1u : 0u;
+        if (!hasEco || ((curEco.ControlMask & 1u) != wantCtrl) || ((curEco.StateMask & 1u) != wantState)) {
+            PROCESS_POWER_THROTTLING_STATE s = new PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask = wantCtrl, StateMask = wantState };
+            SetProcessInformation(hProcess, 4, ref s, sz);
+        }
+    }
+}
+'@
+
+$Sha = [System.Security.Cryptography.SHA256]::Create()
+$CodeHash = [BitConverter]::ToString($Sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Code))).Replace("-", "")
+$DllBytes = $null
+if (-not $ForceRecompile -and (Test-Path $RegRoot)) {
+    $RegObj = Get-ItemProperty $RegRoot -ErrorAction SilentlyContinue
+    if ($RegObj.DllHash -eq $CodeHash -and $RegObj.DllBytes) { $DllBytes = [byte[]]$RegObj.DllBytes }
+}
+if (-not $DllBytes) {
+    $TmpDll = Join-Path $env:TEMP ("ModernAffinity_v155_" + [Guid]::NewGuid().ToString("N") + ".dll")
+    Add-Type -TypeDefinition $Code -OutputAssembly $TmpDll -OutputType Library -ErrorAction Stop
+    $DllBytes = [System.IO.File]::ReadAllBytes($TmpDll)
+    Remove-Item $TmpDll -Force -ErrorAction SilentlyContinue
+}
+if (-not ("ModernAffinity_v155" -as [type])) { [System.Reflection.Assembly]::Load($DllBytes) | Out-Null }
+
+$LowIoAgents = @("esrv_svc.exe","esrv.exe","AsusSoftwareManagerAgent.exe","telemetry_agent.exe","OneDrive.exe","OneDrive.Sync.Service.exe","msedgewebview2.exe","AsusUpdateChecker.exe","MicrosoftEdgeUpdate.exe","OneDriveStandaloneUpdater.exe","updater.exe","platform_experience_helper.exe")
+$MmTasks     = @("Audio","Capture","Distribution","Games","Playback","Pro Audio","Window Manager")
+
+function Get-BrowserPaths {
+    $List = New-Object System.Collections.Generic.List[string]
+    foreach ($Exe in @("chrome.exe","msedge.exe","firefox.exe","brave.exe","opera.exe","vivaldi.exe","browser.exe")) {
+        foreach ($Root in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$Exe", "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$Exe")) {
+            $Val = (Get-ItemProperty $Root -ErrorAction SilentlyContinue).'(default)'
+            if ($Val) { $Clean = $Val.Trim('"'); if ((Test-Path $Clean) -and -not $List.Contains($Clean)) { $List.Add($Clean) } }
+        }
+    }
+    foreach ($Root in @("HKLM:\SOFTWARE\Clients\StartMenuInternet","HKCU:\SOFTWARE\Clients\StartMenuInternet")) {
+        Get-ChildItem $Root -ErrorAction SilentlyContinue | ForEach-Object {
+            $cmd = (Get-ItemProperty "$($_.PSPath)\shell\open\command" -ErrorAction SilentlyContinue).'(default)'
+            if ($cmd -match '"([^"]+\.exe)"' -or $cmd -match '^([^\s]+\.exe)') {
+                $Clean = $Matches[1]; if ((Test-Path $Clean) -and -not $List.Contains($Clean)) { $List.Add($Clean) }
+            }
+        }
+    }
+    return $List
+}
+
+function Get-ActiveNetworkPnpIds {
+    $ActiveIds = @()
+    $UpGuids = @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object {
+        $_.NetworkInterfaceType -in @('Ethernet','Wireless80211') -and
+        $_.Description -notlike '*Virtual*' -and $_.Description -notlike '*Bluetooth*' -and
+        $_.Description -notlike '*TAP*' -and $_.Description -notlike '*Loopback*' -and
+        $_.OperationalStatus -eq 'Up' -and ($_.GetIPProperties().GatewayAddresses.Count -gt 0)
+    } | ForEach-Object { $_.Id })
+
+    Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^\d{4}$' } | ForEach-Object {
+        $np = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+        if ($np.NetCfgInstanceId -in $UpGuids -and $np.DeviceInstanceID -and [ModernAffinity_v155]::IsLive($np.DeviceInstanceID)) {
+            $ActiveIds += $np.DeviceInstanceID
+        }
+    }
+    return @($ActiveIds | Select-Object -Unique)
+}
+
+if ($Rollback) {
+    Write-Host "⏪ Starting surgical rollback of Citadel v15.5 GOLD..." -ForegroundColor Yellow
+    if (Test-Path $RegRoot) { Set-CitadelSidAcl }
+    foreach ($tName in $AllCitadelTasks) { Remove-CitadelTaskCom $tName }
+    Get-Process -Name "CitadelGuard" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    @("C:\ProgramData\MediaPipeline","C:\Program Files\Citadel") | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
+    if (Test-Path $BakIrqKey) {
+        Get-ChildItem $BakIrqKey -ErrorAction SilentlyContinue | ForEach-Object {
+            $b = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+            if ($b.DevPath -and (Test-Path $b.DevPath)) {
+                $pol = Join-Path $b.DevPath "Device Parameters\Interrupt Management\Affinity Policy"
+                if (Test-Path $pol) {
+                    if ($b.HadPolicy -eq 1) { New-ItemProperty $pol -Name "DevicePolicy" -Value ([int]$b.OldPolicy) -PropertyType DWord -Force | Out-Null }
+                    else { Remove-ItemProperty $pol -Name "DevicePolicy" -ErrorAction SilentlyContinue }
+                    if ($b.HadMask -eq 1 -and $b.OldMask) { New-ItemProperty $pol -Name "AssignmentSetOverride" -Value ([byte[]]$b.OldMask) -PropertyType Binary -Force | Out-Null }
+                    else { Remove-ItemProperty $pol -Name "AssignmentSetOverride" -ErrorAction SilentlyContinue }
+                }
+            }
+        }
+    }
+
+    $Bak = Get-ItemProperty $BackupKey -ErrorAction SilentlyContinue
+    $Scheme = [ModernAffinity_v155]::GetActivePowerScheme()
+    if ($Scheme -ne [Guid]::Empty -and $Bak) {
+        $SubPcie = [Guid]"501a4d13-42af-4429-9fd1-a8218c268e20"; $SetAspm = [Guid]"ee12f906-d277-404b-b6da-e5fa1a576df5"
+        $SubUsb  = [Guid]"2a737441-1930-4402-8d77-b2bebba308a3"; $SetUsb  = [Guid]"48e6b7a6-50f5-4782-a5d4-53bb8f07e226"
+        $SubDisk = [Guid]"0012ee47-9041-4b5d-9b77-535fba8b1442"; $SetDisk = [Guid]"6738e2c4-e8a5-4a42-b16a-e040e769756e"
+        if ($null -ne $Bak.ASPM) { [ModernAffinity_v155]::WriteAcPowerIfChanged($Scheme, $SubPcie, $SetAspm, [uint32]$Bak.ASPM) | Out-Null }
+        if ($null -ne $Bak.USB)  { [ModernAffinity_v155]::WriteAcPowerIfChanged($Scheme, $SubUsb,  $SetUsb,  [uint32]$Bak.USB)  | Out-Null }
+        if ($null -ne $Bak.DISK) { [ModernAffinity_v155]::WriteAcPowerIfChanged($Scheme, $SubDisk, $SetDisk, [uint32]$Bak.DISK) | Out-Null }
+        [ModernAffinity_v155]::ApplyPowerScheme($Scheme)
+    }
+
+    Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^\d{4}$' } | ForEach-Object {
+        $np = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+        if ($np.DriverDesc -match 'Intel.*Wi-Fi|Intel.*Wireless|Killer.*Wireless') {
+            if ($Bak.HadWifiMimo -eq 1) { New-ItemProperty $_.PSPath -Name "MIMOPowerSaveMode" -Value ([int]$Bak.OldWifiMimo) -PropertyType DWord -Force | Out-Null }
+            else { Remove-ItemProperty $_.PSPath -Name "MIMOPowerSaveMode" -ErrorAction SilentlyContinue }
+            if ($Bak.HadWifiBoost -eq 1) { New-ItemProperty $_.PSPath -Name "ThroughputBoosterEnabled" -Value ([int]$Bak.OldWifiBoost) -PropertyType DWord -Force | Out-Null }
+            else { Remove-ItemProperty $_.PSPath -Name "ThroughputBoosterEnabled" -ErrorAction SilentlyContinue }
+        }
+        if ($Bak.RssSubKey -and $_.PSChildName -eq $Bak.RssSubKey) {
+            foreach ($rkName in @("*RssBaseProcNumber","*MaxRssProcessors","*RssProfile")) {
+                $hadFlag = "Had_" + ($rkName -replace '\*','')
+                $oldFlag = "Old_" + ($rkName -replace '\*','')
+                if ($Bak.$hadFlag -eq 1) { New-ItemProperty $_.PSPath -Name $rkName -Value ([string]$Bak.$oldFlag) -PropertyType String -Force | Out-Null }
+                else { Remove-ItemProperty $_.PSPath -Name $rkName -ErrorAction SilentlyContinue }
+            }
+        }
+    }
+
+    $MmBase = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks"
+    foreach ($Task in $MmTasks) {
+        $TP = "$MmBase\$Task"
+        if (Test-Path $TP) {
+            New-ItemProperty $TP -Name "Priority" -Value 2 -PropertyType DWord -Force | Out-Null
+            if ($Task -eq "Games") { New-ItemProperty $TP -Name "GPU Priority" -Value 8 -PropertyType DWord -Force | Out-Null; New-ItemProperty $TP -Name "Scheduling Category" -Value "Medium" -PropertyType String -Force | Out-Null }
+            elseif ($Task -eq "Playback") { New-ItemProperty $TP -Name "GPU Priority" -Value 2 -PropertyType DWord -Force | Out-Null; New-ItemProperty $TP -Name "Scheduling Category" -Value "Medium" -PropertyType String -Force | Out-Null }
+            else { New-ItemProperty $TP -Name "Scheduling Category" -Value "Medium" -PropertyType String -Force | Out-Null }
+        }
+    }
+    New-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" -Name "SystemResponsiveness" -Value 20 -PropertyType DWord -Force | Out-Null
+    Remove-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel" -Name "GlobalTimerResolutionRequests" -ErrorAction SilentlyContinue
+    Remove-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Name "OverlayTestMode","OverlayMinFPS" -ErrorAction SilentlyContinue
+
+    foreach ($clsItem in (Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue)) {
+        if ($clsItem.PSChildName -notmatch '^\d{4}$') { continue }
+        $gp = Get-ItemProperty $clsItem.PSPath -ErrorAction SilentlyContinue
+        if ($gp.DriverDesc -like "*Intel*") {
+            if ($null -ne $Bak.IntelFTC) { New-ItemProperty $clsItem.PSPath -Name "FeatureTestControl" -Value ([int]$Bak.IntelFTC) -PropertyType DWord -Force | Out-Null } else { Remove-ItemProperty $clsItem.PSPath -Name "FeatureTestControl" -ErrorAction SilentlyContinue }
+            if ($Bak.WcgCscJson) {
+                $wObj = $Bak.WcgCscJson | ConvertFrom-Json
+                foreach ($wProp in $wObj.PSObject.Properties) {
+                    New-ItemProperty $clsItem.PSPath -Name $wProp.Name -Value ([byte[]]$wProp.Value) -PropertyType Binary -Force | Out-Null
+                }
+            }
+        }
+    }
+    if ($Bak.AcmJson) {
+        $aObj = $Bak.AcmJson | ConvertFrom-Json
+        foreach ($aProp in $aObj.PSObject.Properties) {
+            $mPath = "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers\MonitorDataStore\$($aProp.Name)"
+            if (Test-Path $mPath) {
+                if ($null -eq $aProp.Value) { Remove-ItemProperty $mPath -Name "AutoColorManagementEnabled" -ErrorAction SilentlyContinue }
+                else { New-ItemProperty $mPath -Name "AutoColorManagementEnabled" -Value ([int]$aProp.Value) -PropertyType DWord -Force | Out-Null }
+            }
+        }
+    }
+    fsutil behavior set memoryusage 0 | Out-Null; fsutil behavior set disablelastaccess 2 | Out-Null; fsutil behavior set disable8dot3 2 | Out-Null
+    Remove-ItemProperty "HKCU:\Control Panel\Desktop" -Name "FontSmoothingType" -ErrorAction SilentlyContinue
+    Remove-Item "HKCU:\Software\Microsoft\Avalon.Graphics" -Recurse -Force -ErrorAction SilentlyContinue
+    if ($Bak.BrowserPaths) {
+        foreach ($bp in ($Bak.BrowserPaths | ConvertFrom-Json)) { Remove-ItemProperty "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences" -Name $bp -ErrorAction SilentlyContinue }
+    }
+    foreach ($Exe in $LowIoAgents) { Remove-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$Exe" -Recurse -Force -ErrorAction SilentlyContinue }
+    Remove-ItemProperty "HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers" -Name "D:\0\0.exe" -ErrorAction SilentlyContinue
+    wevtutil sl "Microsoft-Windows-Audio/Operational" /e:true 2>$null | Out-Null
+    wevtutil sl "Microsoft-Windows-Audio/PlaybackManager" /e:true 2>$null | Out-Null
+
+    $AllResetMask = [int64]((1L -shl [int][ModernAffinity_v155]::GetActiveProcessorCount(0)) - 1L)
+    foreach ($proc in (Get-Process -ErrorAction SilentlyContinue)) {
+        try {
+            if ($proc.PriorityClass -eq "BelowNormal") { $proc.PriorityClass = "Normal" }
+            if ($proc.ProcessorAffinity -ne $AllResetMask) { $proc.ProcessorAffinity = $AllResetMask }
+            [ModernAffinity_v155]::EnsureRoute($proc.Handle, 0, -1)
+        } catch {}
+    }
+    Remove-Item $RegRoot -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "✅ Rollback complete. Reboot your PC to restore factory IRQ routes." -ForegroundColor Green
+    return
+}
+
+$GrpCount = [ModernAffinity_v155]::GetActiveProcessorGroupCount()
+$TotalThreads = 0
+for ($g = 0; $g -lt $GrpCount; $g++) { $TotalThreads += [int][ModernAffinity_v155]::GetActiveProcessorCount([uint16]$g) }
+if ($GrpCount -gt 1 -or $TotalThreads -gt 64) {
+    Write-Host "❌ ERROR: Detected $GrpCount processor groups / $TotalThreads logical threads. Up to 64 threads (Group 0) are supported." -ForegroundColor Red
+    return
+}
+$AllCoresMask = if ($TotalThreads -eq 64) { -1L } else { [int64]((1L -shl $TotalThreads) - 1L) }
+
+if ($TotalThreads -le 8) {
+    $mDgpu = if ($TotalThreads -ge 2) { 2 } else { 1 }
+    $mIgpu = if ($TotalThreads -ge 3) { 4 } else { $mDgpu }
+    $mAud  = if ($TotalThreads -ge 4) { 8 } else { $mIgpu }
+    $mNet  = (if ($TotalThreads -ge 5) { 16 } else { $mAud }) -band (-bnot 0x40)
+    $mRest = if ($TotalThreads -ge 6) { 1 -shl ($TotalThreads - 1) } else { $mNet }
+    $mDwm  = $mIgpu
+    $mFont = if ($TotalThreads -ge 4) { 12 } else { $mIgpu }
+    $Topo = @{
+        Dwm = $mDwm; Font = $mFont; Aud = 0; WudfHi = $mIgpu; WudfLo = $mRest
+        RtkBg = $mAud; RtkAct = $mAud; NvSess = $mIgpu; NvMain = $mRest
+        Svc = $mAud; WlanSide = $mRest; DhcpP = $mNet; Wmi = $mRest; Drain = $mRest; ColdMask = $mRest
+        ColdHard = $false
+        Irq = @{
+            dGPU = [byte[]]@([byte]$mDgpu); iGPU = [byte[]]@([byte]$mIgpu); AudioDSP = [byte[]]@([byte]$mAud)
+            NetSlave = [byte[]]@([byte]$mNet); NetMaster = [byte[]]@([byte]$mNet); NetDual0 = [byte[]]@([byte]$mNet); NetDual1 = [byte[]]@([byte]$mRest)
+            UsbSlot1 = [byte[]]@([byte]$mRest); UsbSlot2 = [byte[]]@([byte]$mRest); Storage = [byte[]]@([byte]$mRest); Storage2 = [byte[]]@([byte]$mRest)
+        }
+    }
+} else {
+    $Topo = @{
+        Dwm = 140; Font = 768; Aud = 0; WudfHi = 3072; WudfLo = 1048576
+        RtkBg = 49152; RtkAct = 49152; NvSess = 199680; NvMain = 1048576
+        Svc = 49152; WlanSide = 196608; DhcpP = 96; Wmi = 2097152; Drain = 12582912; ColdMask = 8388608
+        ColdHard = $true
+        Irq = @{
+            dGPU = [byte[]]@(0x06); iGPU = [byte[]]@(0x0E); AudioDSP = [byte[]]@(0x10)
+            NetSlave = [byte[]]@(0x20); NetMaster = [byte[]]@(0x20); NetDual0 = [byte[]]@(0x20); NetDual1 = [byte[]]@(0x00,0x00,0x02)
+            UsbSlot1 = [byte[]]@(0x00,0x00,0x04); UsbSlot2 = [byte[]]@(0x00,0x00,0x08); Storage = [byte[]]@(0x00,0x00,0x10); Storage2 = [byte[]]@(0x00,0x00,0x80)
+        }
+    }
+}
+
+$ActiveNetIds = Get-ActiveNetworkPnpIds
+$IsDualNet = ($ActiveNetIds.Count -ge 2)
+if ($IsDualNet -and $TotalThreads -gt 8) { $Topo.WlanSide = 65536 }
+
+if (-not $WhatIf) {
+    Set-CitadelSidAcl
+    New-ItemProperty $RegRoot -Name "Version"     -Value "15.5 GOLD" -PropertyType String -Force | Out-Null
+    New-ItemProperty $RegRoot -Name "Description" -Value "Phase-Coherent Isochronous / Zero-WMI / FreeAudio0" -PropertyType String -Force | Out-Null
+
+    if (-not (Test-Path $BackupKey)) {
+        New-Item $BackupKey -Force | Out-Null
+        $Scheme = [ModernAffinity_v155]::GetActivePowerScheme()
+        if ($Scheme -ne [Guid]::Empty) {
+            New-ItemProperty $BackupKey -Name "ASPM" -Value ([ModernAffinity_v155]::ReadAcPower($Scheme, [Guid]"501a4d13-42af-4429-9fd1-a8218c268e20", [Guid]"ee12f906-d277-404b-b6da-e5fa1a576df5", 2)) -PropertyType DWord -Force | Out-Null
+            New-ItemProperty $BackupKey -Name "USB"  -Value ([ModernAffinity_v155]::ReadAcPower($Scheme, [Guid]"2a737441-1930-4402-8d77-b2bebba308a3", [Guid]"48e6b7a6-50f5-4782-a5d4-53bb8f07e226", 1)) -PropertyType DWord -Force | Out-Null
+            New-ItemProperty $BackupKey -Name "DISK" -Value ([ModernAffinity_v155]::ReadAcPower($Scheme, [Guid]"0012ee47-9041-4b5d-9b77-535fba8b1442", [Guid]"6738e2c4-e8a5-4a42-b16a-e040e769756e", 1200000)) -PropertyType DWord -Force | Out-Null
+        }
+        Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^\d{4}$' } | ForEach-Object {
+            $np = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+            if ($np.DriverDesc -match 'Intel.*Wi-Fi|Intel.*Wireless|Killer.*Wireless') {
+                New-ItemProperty $BackupKey -Name "HadWifiMimo" -Value $(if ($null -ne $np.MIMOPowerSaveMode) { 1 } else { 0 }) -PropertyType DWord -Force | Out-Null
+                if ($null -ne $np.MIMOPowerSaveMode) { New-ItemProperty $BackupKey -Name "OldWifiMimo" -Value ([int]$np.MIMOPowerSaveMode) -PropertyType DWord -Force | Out-Null }
+                New-ItemProperty $BackupKey -Name "HadWifiBoost" -Value $(if ($null -ne $np.ThroughputBoosterEnabled) { 1 } else { 0 }) -PropertyType DWord -Force | Out-Null
+                if ($null -ne $np.ThroughputBoosterEnabled) { New-ItemProperty $BackupKey -Name "OldWifiBoost" -Value ([int]$np.ThroughputBoosterEnabled) -PropertyType DWord -Force | Out-Null }
+            }
+            if ($np.NetCfgInstanceId -and $null -ne $np.'*RSS') {
+                New-ItemProperty $BackupKey -Name "RssSubKey" -Value $_.PSChildName -PropertyType String -Force | Out-Null
+                foreach ($rkName in @("*RssBaseProcNumber","*MaxRssProcessors","*RssProfile")) {
+                    $hadFlag = "Had_" + ($rkName -replace '\*','')
+                    $oldFlag = "Old_" + ($rkName -replace '\*','')
+                    New-ItemProperty $BackupKey -Name $hadFlag -Value $(if ($null -ne $np.$rkName) { 1 } else { 0 }) -PropertyType DWord -Force | Out-Null
+                    if ($null -ne $np.$rkName) { New-ItemProperty $BackupKey -Name $oldFlag -Value ([string]$np.$rkName) -PropertyType String -Force | Out-Null }
+                }
+            }
+        }
+        foreach ($clsItem in (Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue)) {
+            if ($clsItem.PSChildName -notmatch '^\d{4}$') { continue }
+            $gp = Get-ItemProperty $clsItem.PSPath -ErrorAction SilentlyContinue
+            if ($gp.DriverDesc -like "*Intel*") {
+                if ($null -ne $gp.FeatureTestControl) { New-ItemProperty $BackupKey -Name "IntelFTC" -Value ([int]$gp.FeatureTestControl) -PropertyType DWord -Force | Out-Null }
+                $wcgMap = @{}
+                foreach ($prop in $gp.PSObject.Properties) {
+                    if ($prop.Name -like "OSLinearColorTransformCsc_Wcg_*") { $wcgMap[$prop.Name] = [byte[]]$prop.Value }
+                }
+                if ($wcgMap.Count -gt 0) { New-ItemProperty $BackupKey -Name "WcgCscJson" -Value ($wcgMap | ConvertTo-Json -Compress) -PropertyType String -Force | Out-Null }
+            }
+        }
+        $acmMap = @{}
+        foreach ($mon in (Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers\MonitorDataStore" -ErrorAction SilentlyContinue)) {
+            $mp = Get-ItemProperty $mon.PSPath -ErrorAction SilentlyContinue
+            $acmMap[$mon.PSChildName] = if ($null -ne $mp.AutoColorManagementEnabled) { [int]$mp.AutoColorManagementEnabled } else { $null }
+        }
+        New-ItemProperty $BackupKey -Name "AcmJson"      -Value ($acmMap | ConvertTo-Json -Compress) -PropertyType String -Force | Out-Null
+        New-ItemProperty $BackupKey -Name "BrowserPaths" -Value ((Get-BrowserPaths) | ConvertTo-Json -Compress) -PropertyType String -Force | Out-Null
+    }
+    Write-Host "⚡ [1/5] Bus power (powrprof.dll: ASPM/USB/Disk=0), NDIS RSS, 1:1 linear color pipeline (DPST/ACM/WCG Off) & MMCSS..." -ForegroundColor Cyan
+    $Scheme = [ModernAffinity_v155]::GetActivePowerScheme()
+    if ($Scheme -ne [Guid]::Empty) {
+        $c1 = [ModernAffinity_v155]::WriteAcPowerIfChanged($Scheme, [Guid]"501a4d13-42af-4429-9fd1-a8218c268e20", [Guid]"ee12f906-d277-404b-b6da-e5fa1a576df5", 0)
+        $c2 = [ModernAffinity_v155]::WriteAcPowerIfChanged($Scheme, [Guid]"2a737441-1930-4402-8d77-b2bebba308a3", [Guid]"48e6b7a6-50f5-4782-a5d4-53bb8f07e226", 0)
+        $c3 = [ModernAffinity_v155]::WriteAcPowerIfChanged($Scheme, [Guid]"0012ee47-9041-4b5d-9b77-535fba8b1442", [Guid]"6738e2c4-e8a5-4a42-b16a-e040e769756e", 0)
+        if ($c1 -or $c2 -or $c3) { [ModernAffinity_v155]::ApplyPowerScheme($Scheme) }
+    }
+
+    foreach ($netCls in (Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue)) {
+        if ($netCls.PSChildName -notmatch '^\d{4}$') { continue }
+        $np = Get-ItemProperty $netCls.PSPath -ErrorAction SilentlyContinue
+        if ($np.DriverDesc -match 'Intel.*Wi-Fi|Intel.*Wireless|Killer.*Wireless') {
+            New-ItemProperty $netCls.PSPath -Name "MIMOPowerSaveMode"        -Value 3 -PropertyType DWord -Force | Out-Null
+            New-ItemProperty $netCls.PSPath -Name "ThroughputBoosterEnabled" -Value 0 -PropertyType DWord -Force | Out-Null
+        }
+        if ($np.NetCfgInstanceId -and $null -ne $np.'*RSS' -and $TotalThreads -gt 8) {
+            New-ItemProperty $netCls.PSPath -Name "*RssBaseProcNumber" -Value "16" -PropertyType String -Force | Out-Null
+            New-ItemProperty $netCls.PSPath -Name "*MaxRssProcessors"  -Value "2"  -PropertyType String -Force | Out-Null
+            New-ItemProperty $netCls.PSPath -Name "*RssProfile"        -Value "1"  -PropertyType String -Force | Out-Null
+        }
+    }
+
+    $MmBase = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks"
+    foreach ($Task in $MmTasks) {
+        $TP = "$MmBase\$Task"
+        if (Test-Path $TP) {
+            New-ItemProperty $TP -Name "Priority"            -Value 6      -PropertyType DWord  -Force | Out-Null
+            New-ItemProperty $TP -Name "Scheduling Category" -Value "High" -PropertyType String -Force | Out-Null
+            if ($Task -in @("Games","Playback")) { New-ItemProperty $TP -Name "GPU Priority" -Value 8 -PropertyType DWord -Force | Out-Null }
+        }
+    }
+    New-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" -Name "SystemResponsiveness" -Value 10 -PropertyType DWord -Force | Out-Null
+    New-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel" -Name "GlobalTimerResolutionRequests" -Value 1 -PropertyType DWord -Force | Out-Null
+
+    Write-Host "🖥️ [2/5] Direct display output path (MPO Off: OverlayTestMode=5) & native IFEO (Idle + IoPriority=0)..." -ForegroundColor Cyan
+    New-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Name "OverlayTestMode" -Value 5 -PropertyType DWord -Force | Out-Null
+    Remove-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\Dwm" -Name "OverlayMinFPS" -ErrorAction SilentlyContinue
+
+    foreach ($clsItem in (Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}" -ErrorAction SilentlyContinue)) {
+        if ($clsItem.PSChildName -notmatch '^\d{4}$') { continue }
+        $gp = Get-ItemProperty $clsItem.PSPath -ErrorAction SilentlyContinue
+        if ($gp.DriverDesc -like "*Intel*") {
+            New-ItemProperty $clsItem.PSPath -Name "FeatureTestControl" -Value 0x9250 -PropertyType DWord -Force | Out-Null
+            foreach ($prop in $gp.PSObject.Properties) {
+                if ($prop.Name -like "OSLinearColorTransformCsc_Wcg_*") {
+                    Remove-ItemProperty $clsItem.PSPath -Name $prop.Name -ErrorAction SilentlyContinue
+                }
+            }
+        }
+    }
+    foreach ($mon in (Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers\MonitorDataStore" -ErrorAction SilentlyContinue)) {
+        New-ItemProperty $mon.PSPath -Name "AutoColorManagementEnabled" -Value 0 -PropertyType DWord -Force | Out-Null
+    }
+
+    fsutil behavior set memoryusage 1 | Out-Null; fsutil behavior set disablelastaccess 3 | Out-Null; fsutil behavior set disable8dot3 1 | Out-Null
+    New-ItemProperty "HKCU:\Control Panel\Desktop" -Name "FontSmoothingType" -Value 1 -PropertyType DWord -Force | Out-Null
+    if (-not (Test-Path "HKCU:\Software\Microsoft\Avalon.Graphics\DISPLAY1")) { New-Item "HKCU:\Software\Microsoft\Avalon.Graphics\DISPLAY1" -Force | Out-Null }
+    New-ItemProperty "HKCU:\Software\Microsoft\Avalon.Graphics\DISPLAY1" -Name "ClearTypeLevel"        -Value 0 -PropertyType DWord -Force | Out-Null
+    New-ItemProperty "HKCU:\Software\Microsoft\Avalon.Graphics\DISPLAY1" -Name "EnhancedContrastLevel" -Value 0 -PropertyType DWord -Force | Out-Null
+
+    if (-not (Test-Path "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences")) { New-Item "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences" -Force | Out-Null }
+    foreach ($bp in (Get-BrowserPaths)) { New-ItemProperty "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences" -Name $bp -Value "GpuPreference=1;" -PropertyType String -Force | Out-Null }
+
+    foreach ($Exe in $LowIoAgents) {
+        $PoPath = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$Exe\PerfOptions"
+        if (-not (Test-Path $PoPath)) { New-Item $PoPath -Force | Out-Null }
+        New-ItemProperty $PoPath -Name "CpuPriorityClass" -Value 1 -PropertyType DWord -Force | Out-Null
+        New-ItemProperty $PoPath -Name "IoPriority"       -Value 0 -PropertyType DWord -Force | Out-Null
+    }
+    if (-not (Test-Path "HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers")) { New-Item "HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers" -Force | Out-Null }
+    New-ItemProperty "HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers" -Name "D:\0\0.exe" -Value "~ HIGHDPIAWARE" -PropertyType String -Force | Out-Null
+}
+
+Write-Host "🎯 [3/5] Hardware MSI-X IRQ gateways (Zero-WMI + IsLive + 0xC1 invariant [Core 0, Core 6 buffer, Core 7 damper])..." -ForegroundColor Cyan
+$NeedReboot = $false
+if (-not $WhatIf -and -not (Test-Path $BakIrqKey)) { New-Item $BakIrqKey -Force | Out-Null }
+
+function Set-DevIrq ($DevNodePath, [byte[]]$Bytes, $Label) {
+    if ($TotalThreads -gt 8 -and ($Bytes.GetValue(0) -band 0xC1) -ne 0) {
+        throw "CRITICAL 0xC1 INVARIANT VIOLATION: Attempted to assign IRQ $($Bytes -join ',') to Core 0, Core 6 (buffer), or Core 7 (damper)!"
+    }
+    $pol = Join-Path $DevNodePath "Device Parameters\Interrupt Management\Affinity Policy"
+    if (-not $WhatIf) {
+        if (-not (Test-Path $pol)) { New-Item $pol -Force | Out-Null }
+        $bakName = ($DevNodePath -replace '^.*\\Enum\\','') -replace '\\','_'
+        $bakPath = Join-Path $BakIrqKey $bakName
+        if (-not (Test-Path $bakPath)) {
+            New-Item $bakPath -Force | Out-Null
+            $curP = Get-ItemProperty $pol -ErrorAction SilentlyContinue
+            New-ItemProperty $bakPath -Name "DevPath"   -Value $DevNodePath -PropertyType String -Force | Out-Null
+            New-ItemProperty $bakPath -Name "HadPolicy" -Value $(if ($null -ne $curP.DevicePolicy) { 1 } else { 0 }) -PropertyType DWord -Force | Out-Null
+            if ($null -ne $curP.DevicePolicy) { New-ItemProperty $bakPath -Name "OldPolicy" -Value ([int]$curP.DevicePolicy) -PropertyType DWord -Force | Out-Null }
+            New-ItemProperty $bakPath -Name "HadMask"   -Value $(if ($null -ne $curP.AssignmentSetOverride) { 1 } else { 0 }) -PropertyType DWord -Force | Out-Null
+            if ($null -ne $curP.AssignmentSetOverride) { New-ItemProperty $bakPath -Name "OldMask" -Value ([byte[]]$curP.AssignmentSetOverride) -PropertyType Binary -Force | Out-Null }
+        }
+        $cur = Get-ItemProperty $pol -ErrorAction SilentlyContinue
+        $same = ($cur.DevicePolicy -eq 4 -and $null -ne $cur.AssignmentSetOverride -and $cur.AssignmentSetOverride.Length -eq $Bytes.Length)
+        if ($same) { for ($i = 0; $i -lt $Bytes.Length; $i++) { if ($cur.AssignmentSetOverride.GetValue($i) -ne $Bytes.GetValue($i)) { $same = $false; break } } }
+        if (-not $same) {
+            New-ItemProperty $pol -Name "DevicePolicy"          -Value 4      -PropertyType DWord  -Force | Out-Null
+            New-ItemProperty $pol -Name "AssignmentSetOverride" -Value $Bytes -PropertyType Binary -Force | Out-Null
+            $script:NeedReboot = $true
+        }
+    }
+    $hex = ($Bytes | ForEach-Object { '{0:X2}' -f $_ }) -join ''
+    Write-Host "   -> Assigned $Label : 0x$hex" -ForegroundColor Gray
+}
+function Clear-DevIrq ($DevNodePath, $Label) {
+    $pol = Join-Path $DevNodePath "Device Parameters\Interrupt Management\Affinity Policy"
+    if (Test-Path $pol) {
+        $cur = Get-ItemProperty $pol -ErrorAction SilentlyContinue
+        if ($null -ne $cur.AssignmentSetOverride) {
+            if (-not $WhatIf) {
+                Remove-ItemProperty $pol -Name "AssignmentSetOverride" -ErrorAction SilentlyContinue
+                Remove-ItemProperty $pol -Name "DevicePolicy" -ErrorAction SilentlyContinue
+                $script:NeedReboot = $true
+            }
+            Write-Host "   -> Cleared extra IRQ gateway: $Label" -ForegroundColor DarkGray
+        }
+    }
+}
+
+$UsbNodes  = New-Object System.Collections.Generic.List[object]
+$NvmeNodes = New-Object System.Collections.Generic.List[object]
+$NetNodes  = New-Object System.Collections.Generic.List[object]
+
+foreach ($ven in (Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Enum\PCI" -ErrorAction SilentlyContinue)) {
+    if ($ven.PSChildName -notlike "VEN_*") { continue }
+    foreach ($dev in (Get-ChildItem $ven.PSPath -ErrorAction SilentlyContinue)) {
+        if (-not (Test-Path (Join-Path $dev.PSPath "Control"))) { continue }
+        $instId = $dev.PSPath -replace '^.*\\Enum\\',''
+        if (-not [ModernAffinity_v155]::IsLive($instId)) { continue }
+        $dp   = Get-ItemProperty $dev.PSPath -ErrorAction SilentlyContinue
+        $hw   = ($dp.HardwareID -join ' ')
+        $desc = ($dp.DeviceDesc -replace '^.*;','')
+
+        if ($hw -match 'CC_0300|CC_0302') {
+            if ($ven.PSChildName -eq 'VEN_8086') { Set-DevIrq $dev.PSPath $Topo.Irq.iGPU "iGPU ($desc)" }
+            else { Set-DevIrq $dev.PSPath $Topo.Irq.dGPU "dGPU ($desc)" }
+        }
+        elseif ($hw -match 'CC_0401|CC_0403' -and $ven.PSChildName -ne 'VEN_10DE') {
+            Set-DevIrq $dev.PSPath $Topo.Irq.AudioDSP "AudioDSP ($desc)"
+        }
+        elseif ($hw -match 'CC_0C0330') {
+            $score = 0
+            foreach ($uBus in (Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Enum\USB" -ErrorAction SilentlyContinue)) {
+                foreach ($uDev in (Get-ChildItem $uBus.PSPath -ErrorAction SilentlyContinue)) {
+                    $uInst = $uDev.PSPath -replace '^.*\\Enum\\',''
+                    if ([ModernAffinity_v155]::IsLive($uInst)) {
+                        $par = [ModernAffinity_v155]::GetParentDeviceId($uInst)
+                        if ($par -eq $instId) {
+                            $uhw = ((Get-ItemProperty $uDev.PSPath -ErrorAction SilentlyContinue).HardwareID -join ' ')
+                            if ($uhw -match 'Class_03|Class_01') { $score += 10 }
+                        }
+                    }
+                }
+            }
+            $UsbNodes.Add([PSCustomObject]@{ Path = $dev.PSPath; Inst = $instId; Desc = $desc; Score = $score })
+        }
+        elseif ($hw -match 'CC_0108') {
+            $NvmeNodes.Add([PSCustomObject]@{ Path = $dev.PSPath; Inst = $instId; Desc = $desc })
+        }
+        elseif ($hw -match 'CC_0200|CC_0280') {
+            $isAct = ($instId -in $ActiveNetIds)
+            $NetNodes.Add([PSCustomObject]@{ Path = $dev.PSPath; Inst = $instId; Desc = $desc; Active = $isAct })
+        }
+    }
+}
+
+$UsbSorted = @($UsbNodes | Sort-Object -Property @{Expression="Score";Descending=$true}, @{Expression="Inst";Descending=$false})
+for ($i = 0; $i -lt $UsbSorted.Count; $i++) {
+    if ($i -eq 0)     { Set-DevIrq $UsbSorted[$i].Path $Topo.Irq.UsbSlot1 "UsbSlot1 ($($UsbSorted[$i].Desc))" }
+    elseif ($i -eq 1) { Set-DevIrq $UsbSorted[$i].Path $Topo.Irq.UsbSlot2 "UsbSlot2 ($($UsbSorted[$i].Desc))" }
+    else              { Clear-DevIrq $UsbSorted[$i].Path $UsbSorted[$i].Desc }
+}
+
+$NvmeSorted = @($NvmeNodes | Sort-Object -Property Inst)
+for ($i = 0; $i -lt $NvmeSorted.Count; $i++) {
+    if ($i -eq 0)     { Set-DevIrq $NvmeSorted[$i].Path $Topo.Irq.Storage  "Storage1 ($($NvmeSorted[$i].Desc))" }
+    elseif ($i -eq 1) { Set-DevIrq $NvmeSorted[$i].Path $Topo.Irq.Storage2 "Storage2 ($($NvmeSorted[$i].Desc))" }
+    else              { Clear-DevIrq $NvmeSorted[$i].Path $NvmeSorted[$i].Desc }
+}
+
+$NetSorted = @($NetNodes | Sort-Object -Property @{Expression="Active";Descending=$true}, @{Expression="Inst";Descending=$false})
+if ($IsDualNet -and $NetSorted.Count -ge 2) {
+    Set-DevIrq $NetSorted[0].Path $Topo.Irq.NetDual0 "NetDual0 ($($NetSorted[0].Desc))"
+    Set-DevIrq $NetSorted[1].Path $Topo.Irq.NetDual1 "NetDual1 ($($NetSorted[1].Desc))"
+    for ($i = 2; $i -lt $NetSorted.Count; $i++) { Clear-DevIrq $NetSorted[$i].Path $NetSorted[$i].Desc }
+} else {
+    for ($i = 0; $i -lt $NetSorted.Count; $i++) {
+        if ($i -eq 0) { Set-DevIrq $NetSorted[$i].Path $Topo.Irq.NetMaster "NetMaster ($($NetSorted[$i].Desc))" }
+        else          { Set-DevIrq $NetSorted[$i].Path $Topo.Irq.NetSlave  "NetSlave ($($NetSorted[$i].Desc))" }
+    }
+}
+
+foreach ($bus in @("HKLM:\SYSTEM\CurrentControlSet\Enum\HDAUDIO","HKLM:\SYSTEM\CurrentControlSet\Enum\USB")) {
+    foreach ($grp in (Get-ChildItem $bus -ErrorAction SilentlyContinue)) {
+        foreach ($node in (Get-ChildItem $grp.PSPath -ErrorAction SilentlyContinue)) {
+            $instId = $node.PSPath -replace '^.*\\Enum\\',''
+            if ([ModernAffinity_v155]::IsLive($instId)) { Clear-DevIrq $node.PSPath $instId }
+        }
+    }
+}
+
+Write-Host "🧠 [4/5] Writing Single Source of Truth (Routes v15.5 GOLD — ModernAffinity_v155 class)..." -ForegroundColor Cyan
+$Routes = @{
+    Procs = @(
+        @{ Names = @("dwm"); Mask = $Topo.Dwm; Eco = -1; Cold = $false; Dyn = $false },
+        @{ Names = @("audiodg"); Mask = $Topo.Aud; Eco = 0; Cold = $false; Dyn = $false },
+        @{ Names = @("mfpmp"); Mask = 0; Eco = -1; Cold = $false; Dyn = $false },
+        @{ Names = @("fontdrvhost"); Mask = $Topo.Font; Eco = -1; Cold = $false; Dyn = $false },
+        @{ Names = @("igfxEM","AsusOSD"); Mask = $Topo.NvSess; Eco = 0; Cold = $false; Dyn = $false },
+        @{ Names = @("explorer","sihost","ApplicationFrameHost","SearchHost","SecurityHealthSystray","StartMenuExperienceHost"); Mask = $Topo.WlanSide; Eco = 0; Cold = $false; Dyn = $false },
+        @{ Names = @("RuntimeBroker","ShellExperienceHost"); Mask = $Topo.WlanSide; Eco = 0; Cold = $false; Dyn = $true },
+        @{ Names = @("steam","steamwebhelper","EpicGamesLauncher","GalaxyClient"); Mask = $Topo.WlanSide; Eco = -1; Cold = $false; Dyn = $false },
+        @{ Names = @("TextInputHost","AsusHotkey","AsusPTPService","ShellHost"); Mask = 786432; Eco = 0; Cold = $false; Dyn = $false },
+        @{ Names = @("ctfmon"); Mask = 786432; Eco = 0; Cold = $false; Dyn = $true },
+        @{ Names = @("PresentMonService"); Mask = $Topo.WudfLo; Eco = -1; Cold = $false; Dyn = $false },
+        @{ Names = @("WmiPrvSE","unsecapp","WmiApSrv","SurSvc","collector_service","ipf_helper","ipfsvc","IntelSoftwareAssetManagerService","telemetry_agent"); Mask = $Topo.Wmi; Eco = -1; Cold = $false; Dyn = $false },
+        @{ Names = @("SearchIndexer","OneDrive","OneDrive.Sync.Service","RstMwService","ThunderboltService","WMIRegistrationService","jhi_service","Intel_PIE_Service","ArmouryCrate","ArmouryCrate.UserSessionHelper","ArmouryCrate.Service","AsusAppService","AsusCertService","AsusLinkNear","AsusLinkRemote","AsusOptimization","AsusOptimizationStartupTask","AsusSoftwareManager","AsusSwitch","CrossDeviceResume"); Mask = $Topo.Drain; Eco = -1; Cold = $false; Dyn = $false },
+        @{ Names = @("DataExchangeHost","backgroundTaskHost","SearchProtocolHost","SearchFilterHost","FileCoAuth"); Mask = $Topo.Drain; Eco = -1; Cold = $false; Dyn = $true },
+        @{ Names = @("0","FSViewer","SumatraPDF","notepad","AsusSystemAnalysis","AsusSystemDiagnosis"); Mask = $Topo.ColdMask; Eco = 1; Cold = $true; Dyn = $false }
+    )
+    Svcs = @(
+        @{ Name = "WlanSvc"; Mask = $Topo.WlanSide; Eco = 0 },
+        @{ Name = "Dhcp"; Mask = $Topo.DhcpP; Eco = 0 },
+        @{ Name = "Winmgmt"; Mask = $Topo.Wmi; Eco = 0 },
+        @{ Name = "DPS"; Mask = $Topo.Svc; Eco = 0 },
+        @{ Name = "InventorySvc"; Mask = $Topo.Svc; Eco = 0 },
+        @{ Name = "igfxCUIService"; Mask = $Topo.WudfHi; Eco = 0 },
+        @{ Name = "IntelCpHDCPSvc"; Mask = $Topo.WudfHi; Eco = 0 },
+        @{ Name = "IntelCpHeciSvc"; Mask = $Topo.WudfHi; Eco = 0 },
+        @{ Name = "OneApp.IGCC.WinService"; Mask = $Topo.WudfHi; Eco = 0 },
+        @{ Name = "ASUSSmartDisplayControl"; Mask = $Topo.WudfHi; Eco = 0 },
+        @{ Name = "DAX3API"; Mask = $Topo.Svc; Eco = 0 },
+        @{ Name = "IntelAudioService"; Mask = $Topo.Svc; Eco = 0 }
+    )
+}
+
+if ($WhatIf) {
+    $SwTotal.Stop()
+    Write-Host "🔍 Dry run v15.5 GOLD completed in $($SwTotal.ElapsedMilliseconds) ms with zero registry changes." -ForegroundColor Yellow
+    return
+}
+
+$TopoJson = $Topo | ConvertTo-Json -Depth 5 -Compress
+$FastScript = @'
+$ErrorActionPreference = 'SilentlyContinue'
+$rk = 'HKEY_LOCAL_MACHINE\SOFTWARE\Citadel'
+if (-not ('ModernAffinity_v155' -as [type])) {
+    $b = [Microsoft.Win32.Registry]::GetValue($rk, 'DllBytes', $null)
+    if ($b) { [System.Reflection.Assembly]::Load([byte]$b) | Out-Null }
+}
+if ($null -eq $script:T) {
+    $tj = [Microsoft.Win32.Registry]::GetValue($rk, 'Topo', $null)
+    if ($tj) { $script:T = $tj | ConvertFrom-Json }
+}
+if ($null -eq $script:RouteMap) {
+    $rj = [Microsoft.Win32.Registry]::GetValue($rk, 'Routes', $null)
+    if ($rj) {
+        $ro = $rj | ConvertFrom-Json
+        $script:RouteMap = @{}
+        foreach ($g in $ro.Procs) {
+            foreach ($n in $g.Names) { $script:RouteMap[$n] = $g }
+        }
+        $script:SvcRoutes = @()
+        foreach ($s in $ro.Svcs) { $script:SvcRoutes += ,@($s.Name, [uint64]$s.Mask, [int]$s.Eco) }
+    }
+}
+if ($null -eq $script:T -or $null -eq $script:RouteMap) { return }
+$tc = [int][ModernAffinity_v155]::GetActiveProcessorCount(0)
+$All = if ($tc -eq 64) { -1L } else { [int64]((1L -shl $tc) - 1L) }
+$ErrCnt = 0
+
+foreach ($p in (Get-Process)) {
+    try {
+        $name = $p.ProcessName
+        if ($name -eq "WUDFHost") {
+            if ($p.ProcessorAffinity -ne $All) { $p.ProcessorAffinity = $All }
+            if ($p.BasePriority -ge 13) { [ModernAffinity_v155]::EnsureRoute($p.Handle, [uint64]$script:T.WudfHi, 0) }
+            else { [ModernAffinity_v155]::EnsureRoute($p.Handle, [uint64]$script:T.WudfLo, -1) }
+            continue
+        }
+        if ($name -eq "RtkAudUService64") {
+            if ($p.ProcessorAffinity -ne $All) { $p.ProcessorAffinity = $All }
+            [ModernAffinity_v155]::EnsureRoute($p.Handle, $(if ($p.SessionId -gt 0) { [uint64]$script:T.RtkBg } else { [uint64]$script:T.RtkAct }), 0)
+            continue
+        }
+        if ($name -eq "NVDisplay.Container") {
+            if ($p.ProcessorAffinity -ne $All) { $p.ProcessorAffinity = $All }
+            [ModernAffinity_v155]::EnsureRoute($p.Handle, $(if ($p.SessionId -gt 0) { [uint64]$script:T.NvSess } else { [uint64]$script:T.NvMain }), $(if ($p.SessionId -gt 0) { 0 } else { -1 }))
+            continue
+        }
+        $rule = $script:RouteMap[$name]
+        if ($null -ne $rule) {
+            if ($rule.Dyn -and $p.SessionId -eq 0) { continue }
+            if ($rule.Cold) {
+                if ($p.PriorityClass -ne "BelowNormal") { $p.PriorityClass = "BelowNormal" }
+                if ($script:T.ColdHard) {
+                    if ($p.ProcessorAffinity -ne [int64]$script:T.ColdMask) { $p.ProcessorAffinity = [int64]$script:T.ColdMask }
+                    [ModernAffinity_v155]::EnsureRoute($p.Handle, 0, 1)
+                } else {
+                    if ($p.ProcessorAffinity -ne $All) { $p.ProcessorAffinity = $All }
+                    [ModernAffinity_v155]::EnsureRoute($p.Handle, [uint64]$script:T.ColdMask, 1)
+                }
+            } else {
+                if ($p.ProcessorAffinity -ne $All) { $p.ProcessorAffinity = $All }
+                [ModernAffinity_v155]::EnsureRoute($p.Handle, [uint64]$rule.Mask, [int]$rule.Eco)
+            }
+        }
+    } catch { $ErrCnt++ }
+}
+
+foreach ($sr in $script:SvcRoutes) {
+    $sid = [ModernAffinity_v155]::ServicePid($sr.GetValue(0))
+    if ($sid -gt 0) {
+        $sp = Get-Process -Id $sid -ErrorAction SilentlyContinue
+        if ($sp) { try { if ($sp.ProcessorAffinity -ne $All) { $sp.ProcessorAffinity = $All }; [ModernAffinity_v155]::EnsureRoute($sp.Handle, $sr.GetValue(1), $sr.GetValue(2)) } catch { $ErrCnt++ } }
+    }
+}
+[Microsoft.Win32.Registry]::SetValue($rk, 'LastErrCount', $ErrCnt, [Microsoft.Win32.RegistryValueKind]::DWord)
+'@
+
+$CascadeScript  = '$Fn = [scriptblock]::Create([Microsoft.Win32.Registry]::GetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Citadel","Fast",$null)); foreach ($s in @(1,5,25,55,95)) { Start-Sleep -Seconds $s; & $Fn }'
+$SelfHealScript = 'Start-Sleep -Seconds 2; & ([scriptblock]::Create([Microsoft.Win32.Registry]::GetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Citadel","Fast",$null)))'
+
+New-ItemProperty $RegRoot -Name "DllHash"      -Value $CodeHash       -PropertyType String -Force | Out-Null
+New-ItemProperty $RegRoot -Name "DllBytes"     -Value $DllBytes       -PropertyType Binary -Force | Out-Null
+New-ItemProperty $RegRoot -Name "Topo"         -Value $TopoJson       -PropertyType String -Force | Out-Null
+New-ItemProperty $RegRoot -Name "Routes"       -Value ($Routes | ConvertTo-Json -Depth 5 -Compress) -PropertyType String -Force | Out-Null
+New-ItemProperty $RegRoot -Name "Fast"         -Value $FastScript     -PropertyType String -Force | Out-Null
+New-ItemProperty $RegRoot -Name "Cascade"      -Value $CascadeScript  -PropertyType String -Force | Out-Null
+New-ItemProperty $RegRoot -Name "SelfHeal"     -Value $SelfHealScript -PropertyType String -Force | Out-Null
+New-ItemProperty $RegRoot -Name "LastErrCount" -Value 0               -PropertyType DWord  -Force | Out-Null
+
+Write-Host "⏱️ [5/5] Registering event-driven tasks via COM Schedule.Service (100% Zero-CIM, 0 MB RAM)..." -ForegroundColor Cyan
+if ([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Citadel', 'AuditPolDone', 0) -ne 1) {
+    auditpol /set /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}" /success:disable | Out-Null
+    New-ItemProperty $RegRoot -Name "AuditPolDone" -Value 1 -PropertyType DWord -Force | Out-Null
+}
+if ((Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-Audio/Operational" -Name "Enabled" -ErrorAction SilentlyContinue).Enabled -ne 0) {
+    wevtutil sl "Microsoft-Windows-Audio/Operational" /e:false | Out-Null
+}
+if ((Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-Audio/PlaybackManager" -Name "Enabled" -ErrorAction SilentlyContinue).Enabled -ne 0) {
+    wevtutil sl "Microsoft-Windows-Audio/PlaybackManager" /e:false 2>$null | Out-Null
+}
+
+$XmlWake = [string]::Concat([char]60,"QueryList",[char]62,[char]60,"Query Id='0' Path='System'",[char]62,[char]60,"Select Path='System'",[char]62,"*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=507]]",[char]60,"/Select",[char]62,[char]60,"Select Path='System'",[char]62,"*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]",[char]60,"/Select",[char]62,[char]60,"/Query",[char]62,[char]60,"/QueryList",[char]62)
+$Apos     = [string]::Concat([char]38,"apos;")
+$SvcParts = @()
+foreach ($svcItem in (Get-Service -Name @("DPS","InventorySvc","Winmgmt","WlanSvc","Dhcp","Audiosrv","AudioEndpointBuilder","WudfSvc","NVDisplay.ContainerLocalSystem","RtkAudioUniversalService","IntelAudioService","DolbyDAXAPI","igfxCUIService","IntelCpHDCPSvc","IntelCpHeciSvc","OneApp.IGCC.WinService","ASUSSmartDisplayControl") -ErrorAction SilentlyContinue)) {
+    $SvcParts += ("Data[@Name='param1']='" + $svcItem.DisplayName.Replace("'", $Apos) + "'")
+}
+$SvcXPath = $SvcParts -join " or "
+if (-not $SvcXPath) { $SvcXPath = "Data[@Name='param1']=''" }
+$XmlScm  = [string]::Concat([char]60,"QueryList",[char]62,[char]60,"Query Id='0' Path='System'",[char]62,[char]60,"Select Path='System'",[char]62,"*[System[Provider[@Name='Service Control Manager'] and (EventID=7036)] and EventData[",$SvcXPath,"]]",[char]60,"/Select",[char]62,[char]60,"/Query",[char]62,[char]60,"/QueryList",[char]62)
+$XmlDisp = [string]::Concat([char]60,"QueryList",[char]62,[char]60,"Query Id='0' Path='System'",[char]62,[char]60,"Select Path='System'",[char]62,"*[System[Provider[@Name='Microsoft-Windows-Display' or @Name='Display' or @Name='nvlddmkm'] and (EventID=4101 or EventID=1 or EventID=2)]]",[char]60,"/Select",[char]62,[char]60,"/Query",[char]62,[char]60,"/QueryList",[char]62)
+
+Set-CitadelTaskCom "MediaPipeline_DwmAudio_Pin" "Cascade"  @(@{ Type = "Logon" }) "PT8M" 1 5
+Set-CitadelTaskCom "MediaPipeline_SelfHeal_Pin" "SelfHeal" @(@{ Type = "Event"; Xml = $XmlWake }, @{ Type = "Event"; Xml = $XmlScm }, @{ Type = "Event"; Xml = $XmlDisp }) "PT45S" 2 5
+
+& ([scriptblock]::Create($FastScript))
+$svcRun = New-Object -ComObject "Schedule.Service"; $svcRun.Connect()
+$svcRun.GetFolder([string][char]92).GetTask("MediaPipeline_DwmAudio_Pin").Run($null) | Out-Null
+
+$SwTotal.Stop()
+Write-Host "🏁 Citadel Mirror Energy Coherence v15.5 GOLD applied in $($SwTotal.ElapsedMilliseconds) ms! $(if ($NeedReboot) { 'NOTICE: PCI IRQ routes updated — PC reboot required.' } else { 'All PCI IRQ gateways are up to date.' })" -ForegroundColor Green

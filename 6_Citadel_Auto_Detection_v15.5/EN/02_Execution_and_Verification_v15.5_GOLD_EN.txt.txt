@@ -1,0 +1,268 @@
+================================================================================
+02. EXECUTION, ROUTING TABLES, SCALING & VERIFICATION PROTOCOL
+Release: Citadel v15.5 GOLD — "Phase-Coherent Isochronous / Zero-WMI / FreeAudio0"
+================================================================================
+
+1. DEPLOYMENT & LIFECYCLE PROTOCOL
+--------------------------------------------------------------------------------
+1. Dry Run & Invariant Verification (-WhatIf):
+   * Running .\Citadel_MirrorCoherence_v15.5_GOLD.ps1 -WhatIf performs Zero-WMI
+     discovery of live hardware nodes (cfgmgr32.dll IsLive()), scores USB xHCI
+     controllers (prioritizing HID/Audio), and asserts that every PCI device
+     mask keeps Core 0, buffer Core 6, and damper Core 7 clean ((Bytes[0] &
+     0xC1) == 0) without modifying the registry.
+
+2. Installation / Update (Master v15.5 GOLD):
+   * Open PowerShell as Administrator and run:
+       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+       .\Citadel_MirrorCoherence_v15.5_GOLD.ps1
+   * The script enforces SID ACLs on HKLM:\SOFTWARE\Citadel, configures AC bus
+     power via powrprof.dll, locks the 1:1 linear color pipeline (DPST = 0x9250,
+     AutoColorManagementEnabled = 0, WCG CSC 3x3 cleared), applies CPU Sets
+     (via 16-byte GROUP_AFFINITY), and registers COM Schedule.Service tasks.
+   * If MSI-X IRQ branches in Enum\PCI were created or updated for the first
+     time, reboot the PC. On subsequent runs, no reboot is required ("All PCI
+     IRQ gateways are up to date").
+
+3. Force C# Engine Recompilation (-ForceRecompile):
+   * Rebuilds the native ModernAffinity_v155.dll assembly (with 16-byte Win32
+     GROUP_AFFINITY) and updates DllBytes and DllHash in HKLM:\SOFTWARE\Citadel.
+
+4. Surgical Rollback (-Rollback):
+   * Running .\Citadel_MirrorCoherence_v15.5_GOLD.ps1 -Rollback completely
+     restores original AssignmentSetOverride, DevicePolicy, powrprof.dll AC
+     power settings, Intel Wi-Fi MIMO/Boost, NDIS RSS, MMCSS, NTFS, ClearType/Avalon,
+     AutoColorManagementEnabled, Intel WCG CSC 3x3 matrix, IFEO, WINEVT logs,
+     resets process ProcessorAffinity = AllMask and CpuSet = 0, removes COM
+     Scheduler tasks, and deletes HKLM:\SOFTWARE\Citadel.
+
+5. Integrity Verification (Auditor v15.5 GOLD):
+   * ~100 seconds after Windows logon (once the 1, 5, 25, 55, 95s startup
+     cascade completes), run .\Auditor_v15.5_GOLD.ps1.
+   * Reference output:
+     AUDIT SUMMARY v15.5 GOLD: [OK]: 41..42 | [WARN]: 0..1 (InventorySvc) | [FAIL]: 0.
+
+2. COMPLETE ROUTING MAP: HARDWARE IRQs, PROCESSES & SERVICES (24T)
+--------------------------------------------------------------------------------
+2.1. Hardware PCI IRQ Gateways (AssignmentSetOverride, IsLive() filter, 0xC1 invariant)
+
+  Role in $Topo.Irq | Device (Enum\PCI)                        | IrqHex | Cores (24T)| Engineering Purpose
+  ------------------+------------------------------------------+--------+------------+---------------------------------------------------------
+  dGPU              | Discrete GPU (CC_0300/0302)              | 06     | Core 1..2  | Secondary render engine, asymmetric overlap with iGPU
+  iGPU              | Integrated Intel Graphics (VEN_8086)     | 0E     | Core 1..3  | Primary display aggregator & DWM hot L2 cache
+  AudioDSP          | Hardware Audio Controller (CC_0401/0403) | 10     | Core 4     | Sterile isochronous audio core (0 software clients)
+  NetSlave          | Standby Network Adapter (1 active net)   | 20     | Core 5     | Single L2 network anchor (Core 6 clean buffer, 0 IRQs)
+  NetMaster         | Primary Active Network (Default Route)   | 20     | Core 5     | Single L2 network anchor (Core 6 clean buffer, 0 IRQs)
+  NetDual0/NetDual1 | Dual Active Networks (LAN + Wi-Fi)       | 20 / 000002 | Core 5 / Core 17 | Primary on Core 5, secondary in E3_Left (Core 6 clean)
+  UsbSlot1          | Priority USB xHCI Controller (HID/Audio) | 000004 | Core 18    | Side input/audio gateway E3_Right (outside P-ring)
+  UsbSlot2          | Secondary USB xHCI Controller (CC_0C0330)| 000008 | Core 19    | Secondary E3_Right slot for hot-plug PnP
+  Storage           | Primary OS NVMe SSD (CC_0108)            | 000010 | Core 20    | Left edge of E4 + BypassIO support
+  Storage2          | Secondary NVMe / SATA Storage            | 000080 | Core 23    | Outer right edge of E4 (isolated from Storage)
+
+  * MANDATORY 0xC1 INVARIANT: Core 0 (0x01), buffer Core 6 (0x40), and DWM
+    damper Core 7 (0x80) are guaranteed to carry 0 hardware interrupts.
+
+2.2. End-to-End Media Pipeline, P <-> E Boundary, Side Doors & Drain (CPU Set / EcoQoS)
+
+  Domain / Group          | Mask (24T)  | Cores         | EcoQoS    | Target Processes & Services
+  ------------------------+-------------+---------------+-----------+-----------------------------------------------------------------------
+  DWM (Escape Pod)        | 140         | Core 2,3,7    | Auto (-1) | dwm.exe (hot iGPU L2 cache + clean Core 7 damper with 0 IRQs)
+  Audio Mixer (FreeAudio0)| 0           | Free (E-cores)| Off (0)   | audiodg.exe (free Thread Director scheduling, zero P-ring snoop load)
+  DRM Pipeline            | 0           | Free (Auto)   | Auto (-1) | mfpmp.exe (protected media pipeline without pinching)
+  E1_Left (Font Bridge)   | 768         | Core 8..9     | Auto (-1) | fontdrvhost.exe (monolithic L2 sub-block without P <-> E crossing)
+  E1_Right                | 3072        | Core 10..11   | Off (0)   | WUDFHost (BasePriority >= 13), igfxCUIService, IntelCpHDCPSvc,
+
+                          |             |               |           | IntelCpHeciSvc, OneApp.IGCC.WinService, ASUSSmartDisplayControl
+  E2_Right & Bridge_Audio | 49152       | Core 14..15   | Off (0)   | RtkAudUService64 (Session 0 & Session > 0 Bridge_Audio = 49152,
+
+                          |             |               |           | strictly isolated from E3_Left!), DAX3API, IntelAudioService,
+                          |             |               |           | shielded svchost (DPS, InventorySvc)
+  Bridge_Disp             | 199680      | Core 10..11,  | Off (0)   | NVDisplay.Container (Session > 0), igfxEM, AsusOSD
+
+                          |             | 16..17        |           |
+  E3_Left (Net & Shell)   | 196608      | Core 16..17   | Off / Auto| Asymmetric packet assembly: Ethernet RSS (Base=16, Max=2) +
+
+                          | (65536)     |               |           | WlanSvc (Auto; 65536 on Core 16 under DualNet), explorer, sihost,
+                          |             |               |           | SearchHost, ApplicationFrameHost, SecurityHealthSystray,
+                          |             |               |           | StartMenuExperienceHost, RuntimeBroker (S>0), ShellExperienceHost (S>0),
+                          |             |               |           | steam, steamwebhelper, EpicGamesLauncher, GalaxyClient (Auto)
+  E3_Right (Input Gate)   | 786432      | Core 18..19   | Off (0)   | ctfmon (S>0), TextInputHost, AsusHotkey, AsusPTPService, ShellHost
+  Net P-Band (Dhcp)       | 96          | Core 5..6     | Auto (-1) | Dhcp service (< 1 wake/hr; moved off Core 4 for audio purity, C7 clean)
+  E4_L20                  | 1048576     | Core 20       | Auto (-1) | NVDisplay.Container (Session 0), WUDFHost (< 13), PresentMonService
+  E4_L21_WMI              | 2097152     | Core 21       | Auto (-1) | Winmgmt, WmiPrvSE, unsecapp, WmiApSrv, SurSvc, collector_service,
+
+                          |             |               |           | ipf_helper, ipfsvc, IntelSoftwareAssetManagerService, telemetry_agent
+  E4_Right_Drain          | 12582912    | Core 22..23   | Auto (-1) | SearchIndexer, OneDrive, OneDrive.Sync.Service, RstMwService,
+
+                          |             |               |           | ThunderboltService, WMIRegistrationService, jhi_service,
+                          |             |               |           | Intel_PIE_Service, ArmouryCrate*, AsusAppService, AsusCertService,
+                          |             |               |           | AsusLink*, AsusOptimization*, AsusSoftwareManager, AsusSwitch,
+                          |             |               |           | CrossDeviceResume, DataExchangeHost (S>0), backgroundTaskHost (S>0),
+                          |             |               |           | SearchProtocolHost (S>0), SearchFilterHost (S>0), FileCoAuth (S>0)
+  Cold                    | 8388608     | Core 23       | On (1)    | 0, FSViewer, SumatraPDF, notepad, AsusSystemAnalysis,
+
+                          |             |               |           | AsusSystemDiagnosis (BelowNormal + Hard Affinity on > 8T)
+  IFEO (12 agents)        | AllMask     | All Cores     | Idle+IoLow| esrv_svc.exe, esrv.exe, AsusSoftwareManagerAgent.exe, telemetry_agent,
+
+                          |             |               |           | OneDrive.exe, OneDrive.Sync.Service.exe, msedgewebview2.exe,
+                          |             |               |           | AsusUpdateChecker.exe, MicrosoftEdgeUpdate.exe,
+                          |             |               |           | OneDriveStandaloneUpdater.exe, updater.exe, platform_experience_helper
+
+3. THREAD SCALING (2..24T) & HIERARCHY OF INTOLERANCE
+--------------------------------------------------------------------------------
+When adapting to CPUs with fewer cores, domains merge bottom-up (Level 5 -> 1):
+
+  * Level 1 (ABSOLUTE PROHIBITION): DWM (iGPU core + sterile P-damper) +
+    dGPU (0x06) / iGPU (0x0E) overlap + Core 0 foundation (0 IRQs).
+  * Level 2 (CRITICAL): Isochronous AudioDSP IRQ (0x10) on a sterile P-core
+    with 0 clients + free mixer audiodg (0, Eco = Off) + mfpmp (0), no HDMI Audio.
+  * Level 3 (HIGH): Single network L2 anchor (0x20 on Core 5) + clean buffer
+    Core 6 (0xC1) + Dhcp (96) vs USB xHCI in E3_Right and Storage 1/2 on E4 edges.
+  * Level 4 (MODERATE): Keep fontdrvhost, WlanSvc & RSS off P-cores; isolate
+    Bridge_Audio in E2_Right (49152); keep bthserv out of E3_Right.
+  * Level 5 (ZERO COST): Three-stage E4 ladder (NVMe 1 | WMI | Drain).
+
+  CPU Configuration        | Core & Mask Distribution ($Topo v15.5 GOLD Topology Passport)
+  -------------------------+-----------------------------------------------------------------------------------
+  24T (8P HT Off + 16E)    | Core 0 (0 IRQs); Core 1..3 Video (0x06/0x0E); Core 4 AudioDSP (0x10);
+                           | Core 5 NetMaster (0x20); Core 5..6 Dhcp (96); Core 6 clean IRQ buffer;
+                           | Core 7 clean damper inside DWM = 140 (Core 2,3,7); audiodg = 0 (FreeAudio0);
+                           | mfpmp = 0; E1_Left (768): fontdrvhost; E2_Right (49152): Bridge_Audio + S0;
+                           | E3_Left (196608): WlanSvc + RSS (16..17); E3_Right: UsbSlot1 (C18) & UsbSlot2 (C19);
+                           | E4: Storage1 (C20), WMI (C21), Drain & Storage2 (C22..23).
+  16T (8P+8E, HT Off)      | Core 0..4 (OS, Video 0x06/0x0E, AudioDSP 0x10); Core 5 NetMaster (0x20);
+                           | Core 6 clean IRQ buffer (Dhcp = 96); Core 7 clean damper DWM = 140;
+                           | audiodg = 0; mfpmp = 0; E8..9 fontdrvhost (768); E10..11 Bridge_Audio (3072);
+                           | E12..13 WlanSvc + RSS + USB xHCI; E14..15 Storage 1/2 IRQ (C14 & C15) + Cold (32768).
+  12–14T (6P+8E / 6C/12T)  | Core 0 (0 IRQs); Core 1..2 GPU; Core 3 AudioDSP; Core 4 NetMaster + Dhcp;
+                           | Core 5 clean damper paired with iGPU for DWM; audiodg = 0; mfpmp = 0;
+                           | fontdrvhost, Bridge_Audio, USB xHCI, WlanSvc, RSS & Storage 1/2 split across E-modules.
+  8T (8P/8T without SMT)   | Compact mode (<= 8T): Core 0 (0 IRQs); Core 1 dGPU; Core 2 iGPU + DWM (4);
+                           | Core 3 AudioDSP (8), fontdrvhost (12); audiodg = 0; Core 4..5 Net + Dhcp;
+                           | Core 6 clean buffer; Core 7 USB + NVMe + WlanSvc + WMI/Drain + Cold (128, Soft).
+  6T (6P/6T without SMT)   | Core 0 (0x01); Core 1 dGPU (0x02); Core 2 iGPU + DWM (4); Core 3 AudioDSP (8),
+                           | fontdrvhost (12); audiodg = 0; Core 4 Net + Dhcp (16); Core 5 USB/NVMe/Drain/Cold (32).
+  4T (4P/4T)               | Core 0 (0x01); Core 1 dGPU + DWM (2); Core 2 AudioDSP (4), fontdrvhost (6);
+                           | audiodg = 0; Core 3 Net/USB/NVMe + shell + Cold (8, Soft).
+  2T (2 cores)             | Core masks skipped (CpuSet = 0, stock IRQs). Active: MPO Off, DPST Off,
+                           | ACM=0 / WCG Off, Grayscale AA, AC ASPM/USB/Disk = 0, GlobalTimer = 1, 12 IFEO & NTFS.
+
+4. FALLBACK MATRIX FOR NON-STANDARD HARDWARE CONFIGURATIONS (15 SCENARIOS)
+--------------------------------------------------------------------------------
+  1. iGPU-Only or dGPU-Only Systems:
+     The active graphics adapter occupies Core 1..2 (0x06), DWM gets Core 1, 2
+     plus clean damper Core 7 (134), and fontdrvhost sits on adjacent E1_Left (768).
+  2. Dual Discrete GPUs (2 dGPUs):
+     The display-driving dGPU (connected to the monitor) is pinned to Core 1..2
+     (0x06); the compute-only dGPU remains unconstrained in Auto (0).
+  3. External GPU (eGPU over Thunderbolt / USB4):
+     The Thunderbolt / USB4 host controller serving the eGPU is pinned to
+     Core 1..2 (0x06); peripheral USB xHCI stays in E3_Right (Core 18/19).
+  4. External USB DAC (No Active AudioDSP):
+     audiodg.exe remains in FreeAudio0 (CpuSet = 0, EcoQoS = Off), while the
+     USB xHCI controller hosting the DAC (+10 priority score) is isolated in
+     E3_Right (Core 18).
+  5. Ethernet-Only or Wi-Fi-Only:
+     The sole active adapter (via NetworkInterface API + GUID) assumes NetMaster
+     (single anchor 0x20 on Core 5, buffer Core 6 completely clean).
+  6. Simultaneous Ethernet + Wi-Fi (DualNet):
+     The primary interface gets NetDual0 (0x20, Core 5), the secondary gets
+     NetDual1 (0x000002, Core 17 in E3_Left), and WlanSvc automatically shifts
+     to Core 16 (65536). Buffer Core 6 and damper Core 7 stay completely clean.
+  7. Single or > 2 USB xHCI Controllers:
+     A single controller occupies UsbSlot1 (Core 18, 0x000004); with > 2
+     controllers, the top two by HID/Audio score take Core 18/19 and extra
+     gateways are cleared.
+  8. Single NVMe Drive:
+     Storage occupies the left edge of E4 (Core 20, 0x000010); Core 23 hosts
+     Cold and Drain.
+  9. Three or More NVMe / SATA Drives:
+     The OS NVMe drive (C:\) is pinned to Core 20 (0x000010), the secondary
+     drive to Core 23 (0x000080), and archival drives stay in Auto.
+ 10. Intel Core Ultra (P + E + LP-E):
+     DWM is confined strictly to the P-cluster (iGPU IRQ cores + last clean
+     P-core), never entering E or LP-E; LP-E clusters handle background Drain.
+ 11. AMD Ryzen Single-CCD (6C/12T or 8C/16T):
+     Core 0 (OS), Core 1..4 (video + AudioDSP), Core 5 (NetMaster), Core 6
+     (buffer), last clean physical core (both SMT threads) paired with
+     iGPU/dGPU for DWM, and upper cores for Drain.
+ 12. AMD Ryzen Dual-CCD / X3D:
+     All of Section I (Core 0..7 containing DWM, AudioDSP, and NetMaster 0x20)
+     is kept strictly inside CCD 0 (LastLevelCacheIndex = 0, preferably the
+     3D V-Cache CCD); all Side Doors (E3), NVMe, WMI, and Drain route to CCD 1
+     (LastLevelCacheIndex = 1).
+ 13. Compact CPUs (<= 8 Threads):
+     Compact topology mode engages: 1-byte IrqHex masks, Core 0 stays clean,
+     ColdUseHardAffinity = $false.
+ 14. VBS / HVCI / WSL2 / Hyper-V & <= 3.5 GB RAM (SplitOff):
+     Hypervisor system hosts stay in Auto; when service host splitting
+     (SvcHostSplitThresholdInKB) is disabled, a shared svchost inherits the
+     highest-criticality role (Keeper [Auto] > Media Supplier > Infrastructure).
+ 15. Multi-Monitor / Mixed Refresh Rates & Battery Power (DC):
+     MPO Off (OverlayTestMode = 5) maintains a unified composite frame without
+     FRC phase tearing; on DC power, AC bus power overrides are skipped, and
+     power-state events resynchronize routes automatically (SelfHeal).
+
+5. VERIFICATION PROTOCOL, TESTS & STOPPING CRITERION
+--------------------------------------------------------------------------------
+5.1. Experimental Hygiene Rules
+  * Stabilization Window: Start all instrumental traces (ETW, LatencyMon,
+    WPR/xperf, PresentMon) at least 120 seconds after Windows logon (after the
+    1, 5, 25, 55, 95s startup cascade finishes).
+  * Tracer Exclusivity: Never run LatencyMon and WPR/xperf simultaneously
+    (both claim the NT Kernel Logger).
+  * Paired A/B Protocol: Run at least 5 alternating paired passes (A -> B -> A
+    -> B -> A) of 120 seconds each under identical load (p50, p95, p99, Max).
+  * Safe dGPU Sleep Inspection: Never query an idle discrete GPU via
+    nvidia-smi.exe (wakes GPU from D3cold to P0, +17 W spike).
+
+5.2. Four Falsifiable Tests ("Kill Your Own Hypothesis")
+  * Test A (PMU L2): > 15% reduction in p99 L2 cache misses on > 8T and > 30%
+    under compact mode on <= 8T (WPA + PMU L2 Cache Misses).
+  * Test B (4+1 Arm Benchmark): Compare 1) Stock; 2) v15.5 GOLD; 3) No IRQ
+    overrides; 4) Inverted topology; 5) DWM=140 + Eco=Off (isolates EcoQoS=Auto).
+  * Test C (GlobalTimer & FFT): > 15% improvement in p99 wake precision with
+    zero DPC/ISR growth and a clean FFT spectrum of MsBetweenPresents in PresentMon.
+  * Test D (GPU Queue): MsUntilRenderComplete - MsGPUActive <= 4.16 ms (240 Hz)
+    at 95–99% GPU load (separates GPU-bound limits from CPU scheduling).
+
+5.3. Deep Kernel Audit Commands (xperf / WPA) & Control Thresholds
+  xperf -on PROC_THREAD+LOADER+DISPATCHER+INTERRUPT+DPC+CSWITCH -stackwalk CSwitch+ReadyThread -BufferSize 1024 -MaxFile 512 -FileMode Circular -f C:\Temp\citadel_trace.etl
+  timeout /t 15
+  xperf -stop -d C:\Temp\citadel_merged.etl
+
+  Verification Control Thresholds:
+  * Auditor_v15.5_GOLD.ps1 : [OK]: 41..42 | [WARN]: 0..1 (InventorySvc) | [FAIL]: 0.
+  * Instrumental A/B Benchmark (GROUP_AFFINITY):
+    - DWM = 140: p99 frame jitter = 1 ms (vs 14 ms when compressed to DWM = 12).
+    - audiodg = 0 (FreeAudio0): DWM CPU time = 343.8 ms (vs 593.8 ms when
+      audiodg is pinned to Core 4 — 42% reduction in parasitic DWM overhead).
+    - 1:1 Linear Color: GetDeviceGammaRamp() == 1:1 (Mid 128: R=G=B=32896),
+      AutoColorManagementEnabled == 0, OSLinearColorTransformCsc_Wcg_* absent.
+  * ETW DXGI (ID 42) + C-States : DPC/ISR <= 0.05%; P95 - P50 spread < 1.0 ms.
+  * WPA (CPU Usage Precise & DPC/ISR) : DPC peaks <= 250 us on Core 4; 0 IRQs on
+    Core 0, Core 6, and Core 7 (0xC1); zero Frequency Inversion in Effective Frequency.
+  * WPA (Memory under burst load) : Hard Faults/sec = 0 for DWM and audiodg;
+    Standby List >= 256 MB.
+  * PresentMon : MsUntilRenderComplete - MsGPUActive <= 4.16 ms (at 240 Hz).
+
+5.4. Formal Stopping Criterion
+  If across >= 3 reference scenarios a proposed change yields < 5% improvement
+  in p99 target metrics while increasing CPU Package Power by > 10% (or > 3 W
+  at idle), the model has reached saturation and further complexity is forbidden.
+
+6. PEER-REVIEW AUDIT QUESTIONNAIRE (FOR INDEPENDENT REVIEWERS)
+--------------------------------------------------------------------------------
+1. Evaluate the topological synergy of:
+   * Unconstrained user-mode audio mixer audiodg (CpuSet=0, EcoQoS=Off) paired
+     with hardware AudioDSP IRQ (0x10) pinned to sterile P-core 4 (FreeAudio0);
+   * Single network L2 anchor Core 5 (0x20) with a completely clean transit
+     Core 6 (0xC1 invariant) and DWM escape pod = 140 (Core 2, 3, 7);
+   * Isolated Bridge_Audio (49152), unconstrained DRM pipeline mfpmp (0), and
+     strictly 1:1 linear color output (ACM = 0, WCG CSC 3x3 cleared, DPST = 0x9250).
+2. Confirm the correctness of the native 16-byte GROUP_AFFINITY structure when
+   passing 64-bit masks to SetProcessDefaultCpuSetMasks and the 100% Zero-CIM
+   implementation via COM Schedule.Service, NetworkInterface API, and powrprof.dll.
+3. Identify any edge cases in Citadel_MirrorCoherence_v15.5_GOLD.ps1 or
+   Auditor_v15.5_GOLD.ps1 on Windows 11 24H2/25H2+.
+================================================================================

@@ -1,0 +1,237 @@
+================================================================================
+03. ANTI-PATTERN REGISTRY & ENGINEERING STOP-LIST (87 PROHIBITIONS)
+Release: Citadel v15.5 GOLD — "Phase-Coherent Isochronous / Zero-WMI / FreeAudio0"
+================================================================================
+
+This registry codifies 87 dead-end configurations, synthetic myths, and OS
+scheduler traps identified and eliminated across laboratory, live-workload, and
+blind A/B iterations (v14.0–v15.5 GOLD). Every item is a strict architectural ban.
+
+SECTION I. P-RING, DWM ESCAPE POD, FREEAUDIO0, GRAPHICS & AUDIO PIPELINE (1–33)
+--------------------------------------------------------------------------------
+ 1. Prohibition of external PCI IRQs on Core 0, Core 6, and Core 7 ((Mask & 0xC1) != 0):
+    Core 0 serves as the OS timer/DPC lightning rod, Core 6 acts as the transit
+    bus air gap (topoDist >= 2), and Core 7 is the sterile DWM escape pod (140).
+    Any external interrupt on these cores breaks contour isolation (enforced by
+    a hard 0xC1 Assert in Set-DevIrq and Auditor).
+ 2. Prohibition of placing any third-party processes or services on Core 7
+    (Dhcp, WlanSvc, P+E bridges): Core 7 must remain free of all processes
+    except dwm.exe (140) to act as an uncontended slack damper.
+ 3. Prohibition of hybrid P+E masks for dwm.exe (782 = Core 1..3 + Core 8..9):
+    Mixing P- and E-cores in the compositor mask induces phase desynchronization
+    and gradient "doubling" due to mismatched core speeds and cache crossings.
+ 4. Prohibition of compressing DWM strictly onto GPU ISR/DPC cores (mask 12 =
+    Core 2, 3), expanding onto entry Core 1 (142), or shrinking to a single core
+    (128) on hybrid CPUs: Mask 12 blocks the VBlank orchestrator in the
+    Ready->Running queue behind GPU ISRs ("pinched feel," p99 frame jitter jumping
+    from 1 ms to 14 ms), while 142/128 break the hot iGPU L2 + clean damper
+    balance. Baseline is 140.
+ 5. Prohibition of forcing EcoQoS = Off on dwm.exe:
+    The desktop compositor runs in periodic bursts (4.167 ms at 240 Hz); forcing
+    peak clock boost during idle inter-frame gaps injects power-rail HF noise
+    and panel "mud." DWM requires EcoQoS = Auto (-1).
+ 6. Prohibition of pinning the user-mode audio mixer audiodg.exe to a P-core
+    (mask 12304 = Core 4, 12, 13, or 16) and prohibition of EcoQoS = On on it
+    (FreeAudio0): Pinning a dynamic APO thread tree to the P-cluster loads the
+    L3 Ring Bus and increases parasitic DWM CPU time by +54%..+73%. The v15.5 GOLD
+    baseline is CpuSet = 0 (free Thread Director scheduling across E-cores) with
+    EcoQoS = Off and hardware AudioDSP MSI-X IRQ = 0x10 pinned to sterile Core 4.
+ 7. Prohibition of forcing EcoQoS = On (Efficiency Mode) on active media suppliers
+    (Priority Inheritance Guard): Throttling display or audio suppliers
+    (WUDFHost >= 13, DAX3API, IntelAudioService, RtkAudUService64, DPS,
+    InventorySvc) causes user-mode priority inversion and audio/frame jitter.
+ 8. Prohibition of duplicating network MSI-X IRQs across two P-cores (NetMaster
+    = 0x60 = Core 5+6) and prohibition of placing a second network adapter on
+    Core 6 (0x40): Dual-core network IRQs cause L2 cache contention and HF bus
+    beating against damper Core 7. Baseline is a single L2 anchor at Core 5
+    (0x20), with a second DualNet adapter routed to Core 17 (0x000002) in E3_Left.
+ 9. Prohibition of co-locating isochronous and network interrupts on the same
+    P-cores: Core 1..4 are reserved strictly for isochronous output (dGPU 0x06,
+    iGPU 0x0E, AudioDSP 0x10), while Core 5 handles externally clocked network I/O (0x20).
+10. Prohibition of routing Network IRQs into audio module E2 (Core 12..15):
+    Placing network interrupts inside E_Mod2 pollutes the shared L2 audio cache.
+11. Prohibition of overlapping user-mode Bridge_Audio with network gateway
+    E3_Left (legacy mask 245760 = Core 14..17):
+    The Realtek user-mode UI service (RtkAudUService64 S>0) must remain strictly
+    isolated inside E2_Right (mask 49152 = Core 14..15), never entering Core 16..17.
+12. Prohibition of pinning or throttling the protected DRM pipeline mfpmp.exe:
+    Protected media playback must remain unconstrained (CpuSet = 0, EcoQoS = Auto)
+    to avoid frame drops during hardware DRM decryption.
+13. Prohibition of leaving USB xHCI controllers on P-cores (Core 5, 0x20):
+    High-rate mouse polling (1000–8000 Hz) and USB audio packets evict P-ring L2
+    caches; priority USB xHCI controllers belong in side gateway E3_Right (Core 18/19).
+14. Prohibition of routing fontdrvhost.exe onto GPU P-cores (896 / 986894) or
+    splitting it across two E-clusters (983808):
+    fontdrvhost.exe must stay inside the single 2-thread L2 sub-block E1_Left
+    (768 = Core 8..9, EcoQoS = Auto) without crossing the P <-> E boundary.
+15. Prohibition of hard ProcessorAffinity masks on dwm.exe, audiodg.exe, and mfpmp.exe:
+    Hard affinity blocks emergency kernel load-balancing and pinches child worker
+    threads; use soft CPU Sets with ProcessorAffinity = AllCoresMask.
+16. Prohibition of Multi-Plane Overlays (MPO) and prohibition of redundant
+    OverlayMinFPS = 0: Hardware overlays induce gamma/contrast shimmer
+    (OverlayTestMode = 5 is mandatory), while adding OverlayMinFPS = 0 creates
+    unnecessary DWM shader tension and must be omitted.
+17. Prohibition of Intel DPST (Display Power Saving Technology):
+    Dynamic contrast pumping corrupts daylight whites on 8-bit + FRC panels;
+    FeatureTestControl = 0x9250 is mandatory.
+18. Prohibition of subpixel ClearType (ClearTypeLevel > 0):
+    Chromatic subpixel fringing induces high-frequency text shimmer; enforce
+    luminance-only Grayscale AA (ClearTypeLevel = 0, EnhancedContrast = 0,
+    FontSmoothingType = 1).
+19. Prohibition of enabling diagnostic WINEVT channels Microsoft-Windows-Audio/Operational
+    and Microsoft-Windows-Audio/PlaybackManager: Both must remain disabled (/e:false).
+20. Prohibition of assigning IRQ overrides to virtual NVIDIA/AMD HDMI/DP Audio devices (VEN_10DE).
+21. Prohibition of routing RtkAudUService64.exe without SessionId separation
+    (both S0 and S>0 contexts are confined to E2_Right = 49152 with EcoQoS = Off).
+22. Prohibition of merging NVDisplay.Container.exe sessions into a single mask
+    (Session 0 -> 1048576 [Core 20], Session > 0 -> 199680 [Bridge_Disp]).
+23. Prohibition of routing WUDFHost.exe without checking BasePriority (>= 13 ->
+    3072, < 13 -> 1048576).
+24. Prohibition of leaving PCIe ASPM, USB Selective Suspend, and NVMe DISKIDLE
+    enabled on AC power: Bus wake-up latencies from L1 states shift frame phase
+    and cause visual "haze"; all three are disabled natively via powrprof.dll
+    (ASPM = 0, USB = 0, Disk = 0).
+25. Prohibition of placing two NVMe controllers on adjacent cores of the same
+    module (Core 20 and Core 21): Controllers are placed on opposite outer edges
+    of E4 (Core 20 and Core 23), keeping Core 21 sterile for WMI.
+26. Prohibition of filter drivers blocking NVMe BypassIO (fsutil bypassio).
+27. Prohibition of leaving Ethernet RSS on Core 0..15 or starving it to 1 core
+    in E3_Left: Inside the 2-thread E3_Left sub-block (Core 16..17), RSS
+    (Base=16, Max=2, ClosestStatic) and WlanSvc (196608) form a complementary pair.
+28. Prohibition of Windows Auto Color Management (AutoColorManagementEnabled = 1)
+    on 8-bit + FRC panels: Forced FP16 scRGB temporal dithering on top of panel
+    FRC causes optical beating and color shifts (enforce AutoColorManagementEnabled = 0).
+29. Prohibition of mixing NVDisplay.Container (Session 0) with display services
+    in E1_Right (3072) — strictly Core 20 (1048576).
+30. Prohibition of routing UWP input hosts (TextInputHost, ShellHost) out of
+    E3_Right (786432) into E3_Left (196608).
+31. Prohibition of passing 16-bit ushort[] arrays to Win32 SetProcessDefaultCpuSetMasks:
+    On Windows 11 24H2/25H2+, this silently truncates 24-bit E-cluster masks;
+    always use the native 16-byte GROUP_AFFINITY structure (ulong Mask).
+32. Prohibition of detecting active network adapters via Tcpip\Parameters\Interfaces\{GUID}
+    registry existence: Disconnected adapters retain registry keys and falsely
+    trigger DualNet; query live [System.Net.NetworkInformation.NetworkInterface].
+33. Prohibition of leaving cached non-linear WCG color transform matrices
+    (OSLinearColorTransformCsc_Wcg_*) in the Intel iGPU driver registry when MPO
+    is disabled (OverlayTestMode = 5): This 3x3 matrix performs cross-channel RGB
+    remapping and introduces red-channel skew on desktop and 3D windows (back up
+    and delete from the Intel class key).
+SECTION II. CONTROL-PLANE, WINDOWS SERVICES, BROWSERS & SCHEDULER (34–57)
+--------------------------------------------------------------------------------
+34. Prohibition of ThroughputBoosterEnabled = 1 and aggressive power saving on
+    Intel Wi-Fi adapters (MIMOPowerSaveMode = 3, ThroughputBoosterEnabled = 0).
+35. Prohibition of allowing unverified services into the network P-band 96
+    (Core 5..6): single-domain Dhcp is the sole permitted exception, moved off
+    Core 4 to preserve audio purity.
+36. Prohibition of routing Dhcp from 96 (Core 5..6) into E3_Left or letting it
+    touch Core 7 (224).
+37. Prohibition of placing the Wi-Fi radio scanner WlanSvc on P-cores (96, 224,
+    or Auto) — strictly E3_Left (196608, auto-shifting to 65536 [Core 16] under DualNet).
+38. Prohibition of routing the Bluetooth coordinator bthserv into E3_Right
+    (786432) or P-band (96) — strictly Auto (0).
+39. Prohibition of pinning global OS trigger dispatchers (TimeBrokerSvc,
+    BrokerInfrastructure, StateRepository) — strictly Auto (0).
+40. Prohibition of pinning Dnscache and netprofm — strictly Auto (0).
+41. Prohibition of keeping Winmgmt inside audio module E2_Right (49152) —
+    strictly E4_L21_WMI (2097152).
+42. Prohibition of attempting to modify CPU Sets or Affinity on Protected
+    Process Light (PPL) system services (camsvc, whesvc, LSM, csrss).
+43. Prohibition of pinning Session 0 instances of dynamic user agents (Dyn = $true).
+44. Prohibition of confining msedgewebview2.exe and Widgets.exe to narrow E-masks
+    (keep in Auto; apply IFEO PerfOptions only to msedgewebview2.exe).
+45. Prohibition of forcing modern browsers onto discrete dGPUs or narrow E-cages
+    (All Cores + GpuPreference = 1 via dynamic browser discovery).
+46. Prohibition of broad Get-Process -Name "svchost" scans inside FastScript
+    (use targeted Win32 ServicePid() via OpenSCManager only).
+47. Prohibition of periodic Task Scheduler polling timers (every 15 minutes or
+    more frequently) for background re-enforcement.
+48. Prohibition of pinning svchost processes without checking service host
+    splitting (SvcHostSplitThresholdInKB).
+49. Prohibition of running third-party resident affinity managers (Process Lasso,
+    etc.) concurrently with Citadel.
+50. Prohibition of spawning permanent background watchdog processes in RAM
+    (0 MB RAM at idle is mandatory).
+51. Prohibition of enabling Audit Process Creation (Event 4688) to drive Task
+    Scheduler triggers.
+52. Prohibition of using WMI / CIM (Get-CimInstance, Get-WmiObject,
+    Register-ScheduledTask, Set-NetAdapterRss) in Master, FastScript, or Auditor
+    (100% Zero-CIM via COM Schedule.Service and direct registry APIs).
+53. Prohibition of storing binary DLLs or temporary .ps1 scripts in exposed
+    folders such as C:\ProgramData or C:\Program Files.
+54. Prohibition of using localized group names ("Administrators") in Set-Acl
+    (use universal SIDs only: S-1-5-18, S-1-5-32-544, S-1-5-11 via SYSTEM task
+    Set-CitadelSidAcl).
+55. Prohibition of setting SystemResponsiveness = 0 in MMCSS (baseline is 10
+    with Priority = 6 and Scheduling Category = High).
+56. Prohibition of disabling GlobalTimerResolutionRequests = 1.
+57. Prohibition of writing AssignmentSetOverride without verifying live hardware
+    presence via cfgmgr32.dll (CM_Locate_DevNodeW(..., 0)): phantom device nodes
+    retaining a Control subkey after driver updates must be filtered by IsLive().
+
+SECTION III. TOPOLOGY SCALING, ROLLBACK & MEASUREMENT HYGIENE (58–87)
+--------------------------------------------------------------------------------
+58. Prohibition of overwriting HKLM:\SOFTWARE\Citadel\Backup on subsequent
+    runs of the master script.
+59. Prohibition of third-party "RAM cleaners" (timer-based Standby List purges).
+60. Prohibition of blindly copying numeric masks (140, 768, 49152, 96) onto
+    CPUs with different thread numbering without inspecting LastLevelCacheIndex
+    and EfficiencyClass.
+61. Prohibition of applying 64-bit Group 0 bitmasks on systems with > 64 logical
+    threads (Processor Groups > 1).
+62. Prohibition of enforcing hard ProcessorAffinity on Cold processes on
+    compact CPUs (<= 8T -> ColdUseHardAffinity = $false).
+63. Prohibition of straddling Section I across the LastLevelCacheIndex boundary
+    on AMD Ryzen Dual-CCD / X3D processors.
+64. Prohibition of manually deleting AssignmentSetOverride without restoring
+    DevicePolicy according to HadPolicy/HadMask backup flags.
+65. Prohibition of leaving orphaned IFEO\PerfOptions entries, Wi-Fi MIMO/Boost
+    overrides, NDIS RSS keys, or un-restored Intel WCG CSC matrices during -Rollback.
+66. Prohibition of deleting Task Scheduler tasks during -Rollback or updates
+    without stopping running instances first ($t.Stop(0)).
+67. Prohibition of using Get-WmiObject during hardware reconnaissance.
+68. Prohibition of running LatencyMon and WPR / xperf concurrently.
+69. Prohibition of starting instrumental traces earlier than 120 seconds after
+    Windows logon (before the 1, 5, 25, 55, 95s startup cascade completes).
+70. Prohibition of evaluating system stability from a single run (N = 1; require
+    at least 5 alternating paired passes A -> B -> A -> B -> A).
+71. Prohibition of polling idle dGPU sleep states via console nvidia-smi.exe
+    (wakes the GPU from D3cold to P0, causing a ~17 W spike).
+72. Prohibition of confusing GPU rendering bottlenecks with CPU scheduler latency
+    (verify via PresentMon GPU Queue <= 4.16 ms).
+73. Prohibition of ignoring physical RAM pressure during burst workloads
+    (Hard Faults/sec > 0, Standby List < 256 MB).
+74. Prohibition of treating "Stopped" trigger-start services (InventorySvc) or
+    absent processes (mfpmp) in Auditor as [FAIL] errors.
+75. Prohibition of writing AssignmentSetOverride to devices lacking an active
+    Control subkey or failing IsLive().
+76. Prohibition of deleting HKLM:\SOFTWARE\Citadel during -Rollback before
+    restoring ProcessorAffinity = AllMask and CpuSet = 0 across all processes.
+77. Prohibition of blocking kernel wait handles (EventWaitHandle) in high-rate
+    inter-agent channels (use Lock-Free SPSC only).
+78. Prohibition of modifying $Topo or $Routes without synchronizing reference
+    targets in Auditor_v15.5_GOLD.ps1 and documents 00–03.
+79. Prohibition of disabling the Windows pagefile completely (Pagefile = 0) on
+    16–32 GB RAM systems: without a pagefile, modified pages pin in physical
+    RAM, compressing Standby List < 256 MB and triggering Hard Faults and DPC spikes.
+80. Prohibition of setting PagePriority in IFEO\PerfOptions: background agents
+    use strictly CpuPriorityClass = 1 (Idle) and IoPriority = 0 (Very Low).
+81. Prohibition of relying on IFEO CpuAffinityMask on Windows 11 Home / Pro:
+    consumer editions ignore CpuAffinityMask inside IFEO\PerfOptions; affinity
+    must be set via Win32 GROUP_AFFINITY.
+82. Prohibition of altering Win32PrioritySeparation (0x26 / 0x28), disabling
+    HAGS (HwSchMode = 1), or setting DisablePagingExecutive = 1: fragments
+    scheduler quanta and disrupts compositor/audio phase balance.
+83. Prohibition of disabling Dynamic Tick (bcdedit /set disabledynamictick yes)
+    or Intel Speed Shift (HWP): breaks hybrid core power gating, induces
+    Frequency Inversion, and disables single-core turbo boost.
+84. Prohibition of forcing 192 / 384 kHz system sample rates without native
+    content or disabling RSC / Checksum Offload on network adapters (optimal
+    baseline is native 48 kHz / 24-bit).
+85. Prohibition of claiming Ready -> Running improvements in WPA without checking
+    the Effective Frequency column (guards against false gains from Frequency Inversion).
+86. Prohibition of continuing configuration complexity once the model's stopping
+    criterion is reached (< 5% p99 improvement with > 10% CPU Package Power rise).
+87. Prohibition of checking Enabled -ne 1 when disabling diagnostic WINEVT
+    audio channels (must check Enabled -ne 0 and set /e:false on both
+    Microsoft-Windows-Audio/Operational and Microsoft-Windows-Audio/PlaybackManager).
+================================================================================

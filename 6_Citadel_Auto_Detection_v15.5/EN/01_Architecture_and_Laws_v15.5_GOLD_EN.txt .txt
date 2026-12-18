@@ -1,0 +1,275 @@
+================================================================================
+01. ARCHITECTURE & CONSTITUTION OF MIRROR COHERENCE LAWS
+Release: Citadel v15.5 GOLD — "Phase-Coherent Isochronous / Zero-WMI / FreeAudio0"
+Reference Silicon: 8P (HT Off, threads 0..7) + 16E in 4 L2-clusters (threads 8..23)
+================================================================================
+
+1. PARADIGM SHIFT: FROM CHASING LATENCY TO PHASE-COHERENT ENVIRONMENTS
+--------------------------------------------------------------------------------
+Traditional Windows optimization focuses on lowering average latency or forcing
+peak clock frequencies at all costs (setting EcoQoS = Off globally, applying
+rigid ProcessorAffinity masks, and aggressively disabling core parking).
+
+A series of blind A/B experiments and instrumental measurements on a hybrid
+Intel Core platform (24 logical threads: 8P without SMT [Core 0..7] + 16E across
+4 L2 modules [Core 8..23], 240 Hz 8-bit + FRC IPS panel) demonstrated that the
+root cause of micro-shimmer, gray veil ("haze"), high-frequency "digital glare"
+in audio, WCG red-channel skew, and gradient banding is not a lack of raw CPU
+throughput, but broken continuity of the critical output path, MESIF snoop
+contention on the L3 Ring Bus, phase beating, and non-linear color shaders.
+
+The goal of Citadel v15.5 GOLD is PHASE-COHERENT ISOCHRONOUS OPTIMALITY:
+minimizing frame delivery variance (Present p99 - p50) and isochronous audio
+jitter while preserving full parallel headroom at VBlank peaks (240 Hz) and
+eliminating cross-ring snoop turbulence.
+
+2. TWO-LAYER PHYSICAL MODEL OF VISUAL SHIMMER & SIGNAL DISTORTION
+--------------------------------------------------------------------------------
+To separate colorimetry and quantization from kernel thread scheduling, visual
+and auditory artifacts are divided into two independent physical layers:
+
+2.1. Layer A — Signal Pipeline (Deterministic Quantization & 1:1 Linearity)
+  * Temporal Beating at the DWM <-> FRC Boundary: 8-bit + FRC panels synthesize
+    intermediate shades via high-frequency sub-frame alternation on every scan
+    cycle (4.167 ms at 240 Hz). If frame submission (Present) shifts by fractions
+    of a millisecond, software dithering interferes with hardware panel FRC,
+    producing standing waves, text "boiling," and floating gamma.
+  * Prohibition of Pipeline Mixers & Non-Linear Transforms (MPO, ACM, WCG CSC, DPST):
+    - OverlayTestMode = 5 disables Multi-Plane Overlays (MPO) that blend layers
+      with mismatched color formats (YUV video + RGB desktop). OverlayMinFPS = 0
+      is intentionally omitted because it adds unnecessary shader overhead in
+      DWM and creates subjective visual "tension."
+    - FeatureTestControl = 0x9250 disables Intel Display Power Saving Technology
+      (DPST);
+    - Setting AutoColorManagementEnabled = 0 in MonitorDataStore and clearing the
+      cached non-linear 3x3 Wide Color Gamut matrix (OSLinearColorTransformCsc_Wcg_*)
+      in the Intel iGPU driver eliminates FP16/WCG shader color remapping over
+      FRC and removes red-channel skew, restoring a strict 1:1 linear pipeline;
+    - Luminance-only Grayscale AA (ClearTypeLevel = 0, FontSmoothingType = 1)
+      eliminates colored subpixel fringing.
+
+2.2. Layer B — Timing Contour, Cache Domains & Execution Slack
+  * Bus Continuity (AC PCIe ASPM = 0, USB Selective Suspend = 0, NVMe Idle = 0
+    via powrprof.dll): Eliminates bus wake-up penalties from L1 states (10–500 us
+    for PLL clock resynchronization) that shift frame phase and induce "haze."
+  * L2/L3 Cache Domain Protection & Asymmetric IRQ Decoupling: Prevents eviction
+    of metronome cache lines (DWM, AudioDSP) and shields the P-cluster from
+    background drain workloads and duplicate network interrupts.
+
+3. SENSORY-TO-ARCHITECTURAL GLOSSARY
+--------------------------------------------------------------------------------
+  1. Queue Contention / Escape Starvation ("Tightness / Pinched Feel"):
+     Blocking the single-threaded VBlank orchestrator (DWM) in the Ready->Running
+     queue behind its own GPU ISR/DPCs when compressed to 2 cores (mask 12 ->
+     14x higher p99 frame jitter: 14 ms vs 1 ms with DWM = 140).
+  2. FRC Phase Smearing ("Sterility / Washed-Out Smearing"):
+     Systematic averaging of half-tones on 8-bit + FRC panels caused by regular
+     micro-shifts in Present timing when DWM lacks an uncontended escape core.
+  3. HF Ring-Bus Beating ("Syrupy Glare / High-Frequency Beating"):
+     High-frequency clock-domain and MESIF snoop interference when the DWM
+     damper core sits on an adjacent Ring Bus stop next to network IRQs (Core 6 vs 5).
+  4. Bus & L3 Turbulence ("Mud / Haze"):
+     Cross-ring snoop traffic on the P-ring caused by pinning the dynamic audio
+     mixer to a P-core (12304 / 16 -> +54%..+73% parasitic DWM CPU time), background
+     services (Dhcp on Core 4), and dual-core network IRQs (0x60).
+  5. WCG CSC Color Shift ("Red Skew / 3x3 Shader Transform"):
+     Non-linear cross-channel RGB mixing by the hardware Wide Color Gamut matrix
+     (OSLinearColorTransformCsc_Wcg_*) and AutoColorManagementEnabled = 1 when
+     MPO is disabled (OverlayTestMode = 5).
+
+4. REFERENCE SILICON PASSPORT & MIRROR 24-THREAD MAP (v15.5 GOLD)
+--------------------------------------------------------------------------------
+Reference Hardware Topology (24 logical threads, 1 Processor Group):
+
+  * P-Cluster (EfficiencyClass = 1, SMT Off, 8 single-threaded physical cores
+    with private L2 caches on the high-speed Ring Bus segment):
+      - Core 0  [0x01 / 1]    : OS System Lightning Rod (timers/DPCs, 0 PCI IRQs).
+      - Core 1  [0x02 / 2]    : Shared Graphics Entry (dGPU 0x06 + iGPU 0x0E).
+      - Core 2  [0x04 / 4]    : Hot L2 Tandem iGPU/dGPU + DWM (140).
+      - Core 3  [0x08 / 8]    : Hot iGPU L2 Cache (0x0E) + DWM (140).
+      - Core 4  [0x10 / 16]   : Sterile AudioDSP IRQ Room (0x10, 0 software clients).
+      - Core 5  [0x20 / 32]   : Single Network L2 Anchor (NetMaster / NetDual0) + Dhcp (96).
+      - Core 6  [0x40 / 64]   : Topological Bus Air Gap (0 IRQs, 0 heavy tasks, Dhcp 96).
+      - Core 7  [0x80 / 128]  : Sterile DWM Escape Pod (140, 0 IRQs, 0 neighbors).
+
+  * E-Clusters (EfficiencyClass = 0, 16 single-threaded physical cores across
+    4 independent L2 modules of 4 cores each):
+      - E_Mod1 (Core 8..11):
+          E1_Left  [Core 8..9   / 768]      -> Monolithic glyph renderer fontdrvhost (Eco=Auto).
+          E1_Right [Core 10..11 / 3072]     -> High-priority display (WUDFHost >= 13, igfx*, Eco=Off).
+      - E_Mod2 (Core 12..15):
+          E2_Left  [Core 12..13 / 12288]    -> Cold L2 reserve for free audiodg (0, Eco=Off).
+          E2_Right [Core 14..15 / 49152]    -> Isolated audio block: RtkAudUService64 (S0 & S>0
+                                               Bridge_Audio = 49152), DAX3API, IntelAudioService,
+                                               shielded svchost (DPS, InventorySvc) [Eco=Off].
+      - E_Mod3 (Core 16..19 — "Side Doors" Belt):
+          E3_Left  [Core 16..17 / 196608]   -> Side network & shell gateway: Ethernet RSS
+                                               (Base=16, Max=2, ClosestStatic) + WlanSvc (196608;
+                                               switches to 65536 on Core 16 under DualNet so Core 17
+                                               hosts NetDual1 = 0x000002), Windows shell & launchers.
+          E3_Right [Core 18..19 / 786432]   -> Tactile input peripherals: USB xHCI #1 HID/Audio
+                                               (Core 18 = 0x000004), USB xHCI #2 (Core 19 = 0x000008),
+                                               ctfmon, TextInputHost, AsusPTPService, AsusHotkey, ShellHost.
+      - E_Mod4 (Core 20..23 — Three-Stage Drain Contour):
+          E4_L20   [Core 20 / 1048576]      -> Primary NVMe IRQ (0x000010), NVDisplay S0, bg WUDF (< 13).
+          E4_L21   [Core 21 / 2097152]      -> Isolated WMI (Winmgmt, WmiPrvSE) & sensor telemetry.
+          E4_Right [Core 22..23 / 12582912] -> Heavy drain, Secondary NVMe IRQ (Core 23 = 0x000080),
+                                               and Cold class (8388608, Core 23, BelowNormal + Eco=On).
+
+  * Unconstrained Scheduler Contour (CpuSet = 0):
+      - audiodg.exe (CpuSet = 0, EcoQoS = Off) -> FreeAudio0 (free Thread Director scheduling).
+      - mfpmp.exe   (CpuSet = 0, EcoQoS = Auto) -> Protected DRM media pipeline without pinching.
+5. CANONICAL ROUTING CONSTITUTION (9 LAWS & 10 INVARIANTS)
+--------------------------------------------------------------------------------
+5.1. Nine Fundamental Laws of v15.5 GOLD
+
+LAW 1. Freedom of Variable Morphology (FreeAudio0):
+  Asynchronous processes whose worker thread tree dynamically morphs with
+  incoming audio streams (APO chains in audiodg.exe) and that run with >= 1 ms
+  buffers and MMCSS High priority must be released from the P-cluster
+  (CpuSet = 0, EcoQoS = Off). Their hardware controller (AudioDSP MSI-X IRQ =
+  0x10) is pinned strictly to a sterile P-core (Core 4) with zero software clients.
+
+LAW 2. Escape Pod for the Deterministic Orchestrator (DWM = 140):
+  The single-threaded synchronous VBlank orchestrator (dwm.exe, EcoQoS = Auto)
+  must neither float freely (CpuSet = 0) nor be compressed strictly onto GPU
+  ISR/DPC cores (mask 12). Its CPU Set mask is computed as the hot L2 cache
+  of the primary iGPU (excluding dGPU entry Core 1) plus exactly one sterile
+  P-core damper with 0 IRQs in another P-cluster L2 domain (Core 2, 3, 7 -> 140).
+
+LAW 3. Topological Bus Air Gap (topoDist >= 2 / 0xC1 Invariant):
+  Between any bursty peripheral IRQ anchor (Network Core 5 = 0x20) and the DWM
+  escape pod (Core 7), at least one transit buffer bus stop free of external
+  IRQs and heavy workloads must be preserved (Core 6 -> 0xC1 IRQ prohibition),
+  eliminating HF clock-domain beating and MESIF snoop contention. The sole
+  permitted exception on the transit stop is the ultra-rare single-domain Dhcp
+  client (< 1 wake/hour, isolated ALPC RPC) paired with Core 5 (mask 96).
+
+LAW 4. Single L2 Anchor for Peripheral MSI-X (popcount(IRQ) == 1):
+  Peripheral hardware interrupts (Network 0x20, Audio 0x10, USB, NVMe) must be
+  assigned to strictly 1 logical thread (except the asymmetric overlap of dGPU
+  0x06 and iGPU 0x0E across Core 1..3). Multi-threaded packet assembly (NDIS
+  RSS Base=16 Max=2 and WlanSvc) is offloaded to the side gateway E3_Left
+  (196608). Under DualNet (LAN + Wi-Fi simultaneously active), the second adapter
+  is anchored at Core 17 (0x000002) while WlanSvc shifts to Core 16 (65536),
+  preserving complete isolation of buffer Core 6 and damper Core 7.
+
+LAW 5. Monolithic L2 Transitions, Bus Continuity & 1:1 Color Linearity:
+  The glyph renderer (fontdrvhost = 768, EcoQoS = Auto) is confined strictly
+  inside a single 2-thread L2 sub-block E1_Left (Core 8..9, shared LLC index,
+  never crossing the P <-> E boundary). All P -> E transitions are unidirectional.
+  On AC power: PCIe ASPM = 0, USB Selective Suspend = 0, Disk Idle = 0, MPO is
+  disabled (OverlayTestMode = 5 without OverlayMinFPS), GlobalTimerResolutionRequests = 1,
+  and the display pipeline is strictly linear 1:1 (Intel DPST Off = 0x9250,
+  AutoColorManagementEnabled = 0, and cached OSLinearColorTransformCsc_Wcg_*
+  cleared from the Intel driver).
+
+LAW 6. Simplex Bridges, Priority Inheritance Guard & Control-Plane:
+  - Session-split driver agents are separated by SessionId: Session 0 routes to
+    its domain (NVDisplay -> Core 20; RtkAudUService64 -> E2_Right [49152]),
+    while user Session > 0 routes to E-gateways (Bridge_Disp = 199680;
+    Bridge_Audio = 49152 strictly inside E2_Right, never overlapping E3_Left).
+  - WUDFHost is split by BasePriority: >= 13 into E1_Right (3072, Eco=Off),
+    < 13 into E4_L20 (1048576).
+  - Priority Inheritance Guard: all services and hosts in the wait chains of
+    DWM and audiodg (display/audio suppliers, shielded DPS/InventorySvc) run
+    with EcoQoS = Off (0).
+  - Control-Plane: WlanSvc -> E3_Left; Dhcp -> 96; bthserv, TimeBrokerSvc,
+    Dnscache, and protected DRM media pipeline mfpmp.exe -> Auto (CpuSet = 0,
+    EcoQoS = Auto).
+
+LAW 7. Three-Stage E_Mod4 Drain, IFEO & Cold Class:
+  The far E_Mod4 cluster is partitioned into 3 stages: Core 20 (Primary NVMe
+  IRQ 0x000010 + NVDisplay S0 + background WUDFHost), Core 21 (isolated WMI and
+  sensor telemetry 2097152), Core 22..23 (heavy drain 12582912, Secondary NVMe
+  IRQ at outer Core 23 [0x000080], and Cold class [8388608, BelowNormal +
+  EcoQoS = On, hard ProcessorAffinity on > 8T]). Background updaters are
+  throttled via native IFEO (CpuPriorityClass = 1, IoPriority = 0).
+
+LAW 8. Event-Driven Zero-WMI Orchestration & Native 64-bit GROUP_AFFINITY:
+  Zero resident memory at idle (0 MB RAM), zero WMI/CIM calls, zero polling
+  timers; HKLM:\SOFTWARE\Citadel protected via universal SID ACLs; execution
+  via native C# (ModernAffinity_v155 passing 16-byte Win32 GROUP_AFFINITY
+  structures with 64-bit ulong Mask to SetProcessDefaultCpuSetMasks) and COM
+  Schedule.Service triggered by kernel events (Logon with 1/5/25/55/95s
+  cascade, Kernel-Power 507, SCM 7036 XPath filter, Display 4101). Diagnostic
+  WINEVT audio channels Operational and PlaybackManager are disabled.
+
+LAW 9. Topology Graceful Degradation on Compact CPUs (<= 8 Threads):
+  On CPUs with <= 8 logical threads, Laws 2–4 gracefully relax (transit buffer
+  omitted, anchors merged, last sterile core acts as damper, ColdUseHardAffinity
+  = $false) while preserving L2 monolithicity and AC bus continuity.
+
+5.2. Ten Technical Invariants
+  1. Single Source of Truth (HKLM:\SOFTWARE\Citadel) protected by SID ACLs.
+  2. Zero resident memory footprint (0 MB RAM at idle, purely event-driven).
+  3. 100% Zero-WMI stack & phantom PCI node filtering via cfgmgr32.dll IsLive().
+  4. Fileless in-memory assembly loading (ModernAffinity_v155.dll) with SHA-256.
+  5. Soft CPU Sets ("Planned Freedom") with ProcessorAffinity = AllCoresMask.
+  6. Silent WINEVT audio logs (Operational = Off, PlaybackManager = Off).
+  7. Disabled Process Creation auditing (Event 4688).
+  8. Write-once factory snapshot (Backup, Backup\Irq) for exact -Rollback.
+  9. Direct 1:1 optical pipeline (OverlayTestMode = 5 without OverlayMinFPS,
+     DPST = 0x9250, AutoColorManagementEnabled = 0, WCG CSC 3x3 cleared,
+     Grayscale AA, GlobalTimerResolutionRequests = 1) & 12/12 IFEO entries.
+  10. Scaling bounds protection (<= 8T and > 64T) & hard 0xC1 Assert (Core 0/6/7).
+
+6. SYNTHESIS CHRONICLE & INSTRUMENTAL A/B BENCHMARKS (V1 + V2 -> v15.5 GOLD)
+--------------------------------------------------------------------------------
+During architectural synthesis and live A/B testing on reference hardware:
+  * Variant V1 (single network anchor Core 5 = 0x20, clean buffer Core 6,
+    Dhcp = 96, DWM = 140, FontDrv = 768, ASPM = 0) decisively outperformed
+    conservative Variant V2 (0x60, Dhcp = 16, DWM = 136, ASPM = 2) in motion
+    fluidity, pure daylight whites, and absence of HF audio glare.
+  * Instrumental DWM frame-pacing telemetry proved that adding the Core 7
+    escape pod (DWM = 140 vs compressed DWM = 12) reduces p99 - p50 frame
+    jitter by 14x (from 14 ms down to 1 ms).
+  * Releasing the user-mode audio mixer audiodg.exe (CpuSet = 0, EcoQoS = Off
+    with AudioDSP IRQ = 0x10 pinned to sterile Core 4 — FreeAudio0 law) reduced
+    parasitic DWM CPU cycle overhead by 42% (from 593.8 ms down to 343.8 ms).
+  * Setting AutoColorManagementEnabled = 0 and clearing the cached non-linear
+    matrix OSLinearColorTransformCsc_Wcg_* in the Intel iGPU driver eliminated
+    3x3 WCG shader remapping with MPO disabled, removing red-channel skew.
+
+7. MACHINE-READABLE AI CONTEXT ANCHOR (v15.5 GOLD)
+--------------------------------------------------------------------------------
+architecture: Citadel Mirror Energy Coherence v15.5 GOLD (Phase-Coherent Isochronous / FreeAudio0)
+target_reference: 24T Hybrid (8P HT Off Core 0..7 + 16E in 4x L2-modules Core 8..23, 1 Group)
+win32_cpuset_api: SetProcessDefaultCpuSetMasks via 16-byte GROUP_AFFINITY (ulong Mask)
+invariants:
+  - zero_ram_resident: true (COM Schedule.Service event-driven, 45s timeout, 0 MB RAM)
+  - zero_wmi_and_native_win32: true (powrprof.dll, cfgmgr32.dll IsLive, OpenSCManager, NetworkInterface)
+  - linear_color_pipeline_1_1: true (MPO=5, DPST=0x9250, AutoColorManagementEnabled=0, WCG_CSC_3x3=Cleared)
+  - silent_audio_logs: true (Operational=Off, PlaybackManager=Off)
+  - clean_cores_0xC1: (mask byte0 & 0xC1 == 0 -> Core 0, Core 6 buffer, Core 7 damper free of IRQ)
+  - free_audio_mixer: audiodg CpuSet=0, EcoQoS=Off (hardware AudioDSP IRQ=0x10 pinned to Core 4)
+  - drm_pipeline: mfpmp CpuSet=0, EcoQoS=Auto
+  - soft_cpuset_default: true (ProcessorAffinity = AllMask; hard affinity only for Cold >8T)
+masks_24T:
+  DWM: 140 (Core 2,3,7 — iGPU hot cache + clean Core 7 slack damper, Eco=Auto)
+  audiodg: 0 (FreeAudio0 — Thread Director scheduling across E-cores, Eco=Off)
+  mfpmp: 0 (DRM Auto, Eco=Auto)
+  fontdrvhost: 768 (Core 8..9 — monolithic E1_Left L2 sub-cluster, Eco=Auto)
+  E1_Right: 3072 (Core 10..11 — high-prio WUDFHost >=13, igfxCUIService, Eco=Off)
+  E2_Right: 49152 (Core 14..15 — RtkAudUService64 S0 & S>0 Bridge_Audio, DAX3API, DPS, InventorySvc, Eco=Off)
+  Bridge_Disp: 199680 (Core 10..11, 16..17 — NVDisplay S>0, igfxEM, AsusOSD, Eco=Off)
+  E3_Left: 196608 (Core 16..17 — Ethernet RSS Base=16 Max=2 + WlanSvc [65536 on Core 16 if DualNet] + Shell)
+  E3_Right: 786432 (Core 18..19 — HID/Input, ctfmon, USB xHCI HID/Audio #1=0x000004, #2=0x000008)
+  Net_P_Band: 96 (Core 5..6 — single-domain Dhcp only, away from Audio Core 4, Core 7 free)
+  E4_L20: 1048576 (Core 20 — Primary NVMe IRQ 0x000010, NVDisplay S0, bg WUDFHost <13)
+  E4_L21_WMI: 2097152 (Core 21 — Winmgmt, WmiPrvSE, SurSvc, ipfsvc)
+  E4_Drain: 12582912 (Core 22..23 — SearchIndexer, OneDrive, Vendor bloat, NVMe2 IRQ 0x000080)
+  Cold: 8388608 (Core 23 — EcoQoS=On)
+irq_hex_24T:
+  dGPU: "06"
+  iGPU: "0E"
+  AudioDSP: "10"
+  NetSlave: "20"
+  NetMaster: "20"
+  NetDual0: "20"
+  NetDual1: "000002"
+  UsbSlot1: "000004"
+  UsbSlot2: "000008"
+  Storage: "000010"
+  Storage2: "000080"
+================================================================================

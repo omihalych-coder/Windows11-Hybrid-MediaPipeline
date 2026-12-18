@@ -1,0 +1,267 @@
+================================================================================
+02. РАЗВЁРТЫВАНИЕ, МАРШРУТИЗАЦИЯ, МАСШТАБИРОВАНИЕ И ВЕРИФИКАЦИЯ
+Релиз: Citadel v15.5 GOLD — «Phase-Coherent Isochronous / Zero-WMI / FreeAudio0»
+================================================================================
+
+1. ПОРЯДОК РАЗВЁРТЫВАНИЯ И УПРАВЛЕНИЯ
+--------------------------------------------------------------------------------
+1. Сухой прогон и проверка инвариантов (-WhatIf):
+   * Вызов .\Citadel_MirrorCoherence_v15.5_GOLD.ps1 -WhatIf выполняет Zero-WMI
+     разведку живых устройств (cfgmgr32.dll IsLive()), ранжирует контроллеры
+     USB xHCI (с приоритетом HID/Audio) и проверяет маску каждого устройства
+     PCI на чистоту Core 0, буферного Core 6 и демпфера Core 7 ((Bytes[0] &
+     0xC1) == 0) без изменения реестра.
+
+2. Установка / Обновление (Master v15.5 GOLD):
+   * Запустить PowerShell от имени Администратора и выполнить:
+       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+       .\Citadel_MirrorCoherence_v15.5_GOLD.ps1
+   * Если скрипт впервые записал или изменил ветки AssignmentSetOverride /
+     DevicePolicy в Enum\PCI, перезагрузить ПК для переназначения векторов
+     MSI/MSI-X. При повторном запуске перезагрузка не требуется («Все шлюзы
+     IRQ актуальны»).
+
+3. Принудительная перекомпиляция C#-движка (-ForceRecompile):
+   * Пересобирает нативную библиотеку ModernAffinity_v155.dll (с 16-байтной
+     структурой Win32 GROUP_AFFINITY) и обновляет DllBytes и DllHash в
+     HKLM:\SOFTWARE\Citadel.
+
+4. Хирургический откат (-Rollback):
+   * Вызов .\Citadel_MirrorCoherence_v15.5_GOLD.ps1 -Rollback полностью
+     восстанавливает исходные значения AssignmentSetOverride, DevicePolicy,
+     схемы питания powrprof.dll, Intel Wi-Fi MIMO/Boost, NDIS RSS, MMCSS,
+     NTFS, ClearType/Avalon, AutoColorManagementEnabled и матрицу WCG CSC 3x3
+     драйвера Intel, IFEO, журналы событий, возвращает процессам
+     ProcessorAffinity = AllMask и CpuSet = 0, удаляет COM-задачи
+     Планировщика и ветку HKLM:\SOFTWARE\Citadel.
+
+5. Контроль целостности (Auditor v15.5 GOLD):
+   * Через ~100 секунд после входа в систему (после завершения пускового
+     каскада 1, 5, 25, 55, 95 сек) запустить .\Auditor_v15.5_GOLD.ps1.
+   * Эталонный результат:
+     ИТОГ АУДИТА v15.5 GOLD: [OK]: 41..42 | [WARN]: 0..1 (InventorySvc) | [FAIL]: 0.
+
+2. ПОЛНАЯ КАРТА МАРШРУТИЗАЦИИ ПРОЦЕССОВ, СЛУЖБ И АППАРАТНЫХ IRQ (24T)
+--------------------------------------------------------------------------------
+2.1. Аппаратные шлюзы PCI IRQ (AssignmentSetOverride, фильтр IsLive(), инвариант 0xC1)
+
+  Роль в $Topo.Irq | Устройство (Enum\PCI)                    | IrqHex | Ядра (24T) | Инженерное назначение
+  -----------------+------------------------------------------+--------+------------+---------------------------------------------------------
+  dGPU             | Дискретная видеокарта (CC_0300/0302)     | 06     | Core 1..2  | Ведомый графический рендер
+  iGPU             | Интегрированная графика Intel (VEN_8086) | 0E     | Core 1..3  | Ведущий агрегатор вывода с перекрытием dGPU
+  AudioDSP         | Аппаратный аудиоконтроллер (CC_0401/0403)| 10     | Core 4     | Стерильное изохронное аудио-ядро (0 клиентов)
+  NetSlave         | Пассивный сетевой адаптер (1 активн. сеть)| 20    | Core 5     | Одиночный L2-якорь сети (Core 6 чистый буфер без IRQ!)
+  NetMaster        | Активный сетевой адаптер (Default Route) | 20     | Core 5     | Одиночный L2-якорь сети (Core 6 чистый буфер без IRQ!)
+  NetDual0/NetDual1| Два одновременно активных канала (LAN+WiFi)| 20 / 000002 | Core 5 / Core 17 | Ведущий на Core 5, второй в E3_Left (Core 6 всегда чист)
+  UsbSlot1         | Приоритетный контроллер USB xHCI (HID)   | 000004 | Core 18    | Боковой шлюз ввода/аудио E3_Right (вне P-крыла)
+  UsbSlot2         | Резервный контроллер USB xHCI (CC_0C0330)| 000008 | Core 19    | Резервный слот E3_Right для горячего PnP
+  Storage          | Основной накопитель NVMe (CC_0108)       | 000010 | Core 20    | Левый край E4 + поддержка BypassIO
+  Storage2         | Вторичный накопитель NVMe / SATA         | 000080 | Core 23    | Правый край E4 (разнесение с Storage)
+
+  * ЗАПРЕТНАЯ МАСКА ИНВАРИАНТА 0xC1: Core 0 (0x01), буферное Core 6 (0x40) и
+    демпфер Core 7 (0x80) гарантированно имеют 0 аппаратных прерываний.
+
+2.2. Сквозной медиа-контур, стык P <-> E, «Боковые шлюзы» и дренаж (CPU Set / EcoQoS)
+
+  Домен / Группа          | Маска (24T) | Ядра          | EcoQoS    | Целевые процессы и службы
+  ------------------------+-------------+---------------+-----------+-----------------------------------------------------------------------
+  DWM (Капсула побега)    | 140         | Core 2,3,7    | Auto (-1) | dwm.exe (горячий кэш iGPU + чистый демпфер Core 7 с 0 IRQ)
+  Audio Mixer (FreeAudio0)| 0           | Free (E-ядра) | Off (0)   | audiodg.exe (свободный полёт Thread Director, простор P-кластеру)
+  DRM Pipeline            | 0           | Free (Auto)   | Auto (-1) | mfpmp.exe (защищённый медиапоток без зажатия)
+  E1_Left (Font Bridge)   | 768         | Core 8..9     | Auto (-1) | fontdrvhost.exe (монолитный L2-подблок без перехода P <-> E)
+  E1_Right                | 3072        | Core 10..11   | Off (0)   | WUDFHost (BasePriority >= 13), igfxCUIService, IntelCpHDCPSvc,
+
+                          |             |               |           | IntelCpHeciSvc, OneApp.IGCC.WinService, ASUSSmartDisplayControl
+  E2_Right & Bridge_Audio | 49152       | Core 14..15   | Off (0)   | RtkAudUService64 (Session 0 и Session > 0 Bridge_Audio = 49152,
+
+                          |             |               |           | полностью изолирован от сетевого шлюза E3_Left!), DAX3API,
+                          |             |               |           | IntelAudioService, экранированные svchost (DPS, InventorySvc)
+  Bridge_Disp             | 199680      | Core 10..11,  | Off (0)   | NVDisplay.Container (Session > 0), igfxEM, AsusOSD
+
+                          |             | 16..17        |           |
+  E3_Left (Net & Shell)   | 196608      | Core 16..17   | Off / Auto| Асимметричный приём пакетов: Ethernet RSS (Base=16, Max=2) +
+
+                          | (65536)     |               |           | WlanSvc (Auto; 65536 на Core 16 при DualNet), explorer, sihost,
+                          |             |               |           | SearchHost, ApplicationFrameHost, SecurityHealthSystray,
+                          |             |               |           | StartMenuExperienceHost, RuntimeBroker (S>0), ShellExperienceHost (S>0),
+                          |             |               |           | steam, steamwebhelper, EpicGamesLauncher, GalaxyClient (Auto)
+  E3_Right (Input Gate)   | 786432      | Core 18..19   | Off (0)   | ctfmon (S>0), TextInputHost, AsusHotkey, AsusPTPService, ShellHost
+  Net P-Band (Dhcp)       | 96          | Core 5..6     | Auto (-1) | Служба Dhcp (< 1/час; вынесена с Core 4 ради чистоты звука, Core 7 чист)
+  E4_L20                  | 1048576     | Core 20       | Auto (-1) | NVDisplay.Container (Session 0), WUDFHost (< 13), PresentMonService
+  E4_L21_WMI              | 2097152     | Core 21       | Auto (-1) | Winmgmt, WmiPrvSE, unsecapp, WmiApSrv, SurSvc, collector_service,
+
+                          |             |               |           | ipf_helper, ipfsvc, IntelSoftwareAssetManagerService, telemetry_agent
+  E4_Right_Drain          | 12582912    | Core 22..23   | Auto (-1) | SearchIndexer, OneDrive, OneDrive.Sync.Service, RstMwService,
+
+                          |             |               |           | ThunderboltService, WMIRegistrationService, jhi_service,
+                          |             |               |           | Intel_PIE_Service, ArmouryCrate*, AsusAppService, AsusCertService,
+                          |             |               |           | AsusLink*, AsusOptimization*, AsusSoftwareManager, AsusSwitch,
+                          |             |               |           | CrossDeviceResume, DataExchangeHost (S>0), backgroundTaskHost (S>0),
+                          |             |               |           | SearchProtocolHost (S>0), SearchFilterHost (S>0), FileCoAuth (S>0)
+  Cold                    | 8388608     | Core 23       | On (1)    | 0, FSViewer, SumatraPDF, notepad, AsusSystemAnalysis,
+
+                          |             |               |           | AsusSystemDiagnosis (BelowNormal + Hard Affinity при > 8T)
+  IFEO (12 агентов)       | AllMask     | Все ядра      | Idle+IoLow| esrv_svc.exe, esrv.exe, AsusSoftwareManagerAgent.exe, telemetry_agent,
+
+                          |             |               |           | OneDrive.exe, OneDrive.Sync.Service.exe, msedgewebview2.exe,
+                          |             |               |           | AsusUpdateChecker.exe, MicrosoftEdgeUpdate.exe,
+                          |             |               |           | OneDriveStandaloneUpdater.exe, updater.exe, platform_experience_helper
+
+3. МАСШТАБИРОВАНИЕ ПО ЧИСЛУ ПОТОКОВ (2..24T) И ИЕРАРХИЯ НЕТЕРПИМОСТИ
+--------------------------------------------------------------------------------
+При переносе архитектуры на CPU с меньшим числом ядер объединение выполняется
+снизу вверх (от Уровня 5 к Уровню 1):
+
+  * Уровень 1 (АБСОЛЮТНЫЙ ЗАПРЕТ): DWM (ядро iGPU + демпферное P-ядро) +
+    перекрытие dGPU (0x06) / iGPU (0x0E) + фундамент Core 0 (0 IRQ).
+  * Уровень 2 (КРИТИЧЕСКИЙ): изохронный AudioDSP IRQ (0x10) на стерильном P-ядре
+    без клиентов + свободный микшер audiodg (0, Eco = Off) + mfpmp (0), запрет HDMI Audio.
+  * Уровень 3 (ВАЖНЫЙ): одиночный L2-якорь сети (0x20 на Core 5) + буферное
+    Core 6 без IRQ (0xC1) + Dhcp (96) vs вынос USB xHCI в E3_Right и Storage 1/2
+    по краям E4.
+  * Уровень 4 (УМЕРЕННЫЙ): вывод fontdrvhost, WlanSvc и RSS с P-крыла; изоляция
+    Bridge_Audio в E2_Right (49152); запрет bthserv в E3_Right.
+  * Уровень 5 (НУЛЕВАЯ ЦЕНА): трёхступенчатая лестница E4 (NVMe 1 | WMI | Drain).
+
+  Конфигурация CPU         | Распределение ядер и масок (Паспорт топологии $Topo v15.5 GOLD)
+  -------------------------+-----------------------------------------------------------------------------------
+  24T (8P HT Off + 16E)    | Core 0 (0 IRQ); Core 1..3 Видео (0x06/0x0E); Core 4 AudioDSP (0x10);
+                           | Core 5 NetMaster (0x20); Core 5..6 Dhcp (96); Core 6 чистый IRQ-буфер;
+                           | Core 7 чистый демпфер в составе DWM = 140 (Core 2,3,7); audiodg = 0 (FreeAudio0);
+                           | mfpmp = 0; E1_Left (768): fontdrvhost; E2_Right (49152): Bridge_Audio + S0;
+                           | E3_Left (196608): WlanSvc + RSS (16..17); E3_Right: UsbSlot1 (C18) & UsbSlot2 (C19);
+                           | E4: Storage1 (C20), WMI (C21), Drain & Storage2 (C22..23).
+  16T (8P+8E, HT Off)      | Core 0..4 (ОС, Видео 0x06/0x0E, AudioDSP 0x10); Core 5 NetMaster (0x20);
+                           | Core 6 чистый IRQ-буфер (Dhcp = 96); Core 7 чистый демпфер DWM = 140;
+                           | audiodg = 0; mfpmp = 0; E8..9 fontdrvhost (768); E10..11 Bridge_Audio (3072);
+                           | E12..13 WlanSvc + RSS + USB xHCI; E14..15 Storage 1/2 IRQ (C14 & C15) + Cold (32768).
+  12–14T (6P+8E / 6C/12T)  | Core 0 (0 IRQ); Core 1..2 GPU; Core 3 AudioDSP; Core 4 NetMaster + Dhcp;
+                           | Core 5 чистый демпфер в связке с iGPU под DWM; audiodg = 0; mfpmp = 0;
+                           | fontdrvhost, Bridge_Audio, USB xHCI, WlanSvc, RSS и Storage 1/2 разнесены по E-модулям.
+  8T (8P/8T без SMT)       | Режим сжатия (<= 8T): Core 0 (0 IRQ); Core 1 dGPU; Core 2 iGPU + DWM (4);
+                           | Core 3 AudioDSP (8), fontdrvhost (12); audiodg = 0; Core 4..5 Net + Dhcp;
+                           | Core 6 чистый буфер; Core 7 USB + NVMe + WlanSvc + WMI/Drain + Cold (128, Soft).
+  6T (6P/6T без SMT)       | Core 0 (0x01); Core 1 dGPU (0x02); Core 2 iGPU + DWM (4); Core 3 AudioDSP (8),
+                           | fontdrvhost (12); audiodg = 0; Core 4 Net + Dhcp (16); Core 5 USB/NVMe/Drain/Cold (32).
+  4T (4P/4T)               | Core 0 (0x01); Core 1 dGPU + DWM (2); Core 2 AudioDSP (4), fontdrvhost (6);
+                           | audiodg = 0; Core 3 Net/USB/NVMe + оболочка + Cold (8, Soft).
+  2T (2 ядра)              | Маски ядер не применяются (CpuSet = 0, IRQ = сток). Работают: MPO Off, DPST Off,
+                           | ACM=0 / WCG Off, Grayscale AA, ASPM/USB/Disk = 0, GlobalTimer = 1, 12 IFEO и NTFS.
+
+4. ТАБЛИЦА ВЫРОЖДЕНИЯ ПОД НЕСТАНДАРТНЫЕ КОНФИГУРАЦИИ (15 СЦЕНАРИЕВ)
+--------------------------------------------------------------------------------
+  1. Только iGPU или только dGPU:
+     Активный видеоадаптер занимает Core 1..2 (0x06), DWM получает Core 1, 2 +
+     чистый демпфер Core 7 (134), fontdrvhost — на смежном E1_Left (768).
+  2. Две дискретные видеокарты (2 dGPU):
+     Дисплейная dGPU (к которой подключён монитор) закрепляется на Core 1..2
+     (0x06), вычислительная dGPU остаётся в Auto (0).
+  3. Внешняя видеокарта (eGPU по Thunderbolt / USB4):
+     Хост-контроллер Thunderbolt / USB4, обслуживающий eGPU, закрепляется на
+     Core 1..2 (0x06), периферийный USB xHCI остаётся в E3_Right (Core 18/19).
+  4. Внешний USB-ЦАП (нет активного AudioDSP):
+     audiodg.exe остаётся в FreeAudio0 (CpuSet = 0, EcoQoS = Off), а контроллер
+     USB xHCI с ЦАП (+10 баллов приоритета) изолируется в E3_Right (Core 18).
+  5. Только Ethernet или только Wi-Fi:
+     Единственный активный адаптер (по NetworkInterface API + GUID) получает
+     роль NetMaster (одиночный якорь 0x20 на Core 5, буфер Core 6 чист).
+  6. Одновременная работа Ethernet + Wi-Fi (DualNet):
+     Основной интерфейс получает NetDual0 (0x20, Core 5), вторичный — NetDual1
+     (0x000002, Core 17 в E3_Left), а WlanSvc автоматически сдвигается на Core 16
+     (65536). Буфер Core 6 и демпфер Core 7 остаются полностью чистыми.
+  7. Один или > 2 контроллеров USB xHCI:
+     Единственный контроллер занимает UsbSlot1 (Core 18, 0x000004); при > 2
+     контроллерах первые два по рейтингу HID/Audio занимают Core 18/19, лишние
+     шлюзы очищаются.
+  8. Один накопитель NVMe:
+     Storage занимает левый край E4 (Core 20, 0x000010), Core 23 — Cold и Drain.
+  9. Три и более накопителей NVMe / SATA:
+     Системный NVMe (C:\) — на Core 20 (0x000010), вторичный — на Core 23
+     (0x000080), архивные диски остаются в Auto.
+ 10. Процессор Intel Core Ultra (P + E + LP-E):
+     DWM удерживается строго в P-кластере (ядра iGPU IRQ + последнее чистое
+     P-ядро), не заходя в E и LP-E; LP-E кластеры отводятся под Drain.
+ 11. Процессор AMD Ryzen Single-CCD (6C/12T или 8C/16T):
+     Core 0 (ОС), Core 1..4 (видео + AudioDSP), Core 5 (NetMaster), Core 6
+     (буфер), последнее чистое физическое ядро (оба SMT-потока) — в связке с
+     iGPU/dGPU под DWM, старшие ядра — под дренаж.
+ 12. Процессор AMD Ryzen Dual-CCD / X3D:
+     Весь Раздел I (Core 0..7 с контуром DWM, AudioDSP и NetMaster 0x20) строго
+     удерживается внутри CCD 0 (LastLevelCacheIndex = 0, предпочтительно CCD с
+     3D V-Cache); все «Боковые шлюзы» (E3), NVMe, WMI и дренаж выносятся на
+     CCD 1 (LastLevelCacheIndex = 1).
+ 13. Компактные CPU (<= 8 потоков):
+     Включается режим сжатия топологии: 1-байтовые маски IrqHex, Core 0 остаётся
+     чистым, ColdUseHardAffinity = $false.
+ 14. VBS / HVCI / WSL2 / Hyper-V и <= 3.5 ГБ RAM (SplitOff):
+     Системные хосты гипервизора остаются в Auto; при отключённом разделении
+     служб (SvcHostSplitThresholdInKB) общий svchost наследует приоритет самой
+     критичной службы (Keeper [Auto] > Media Supplier > Infrastructure).
+ 15. Несколько мониторов / смешанные Гц и работа от батареи (DC):
+     MPO Off (OverlayTestMode = 5) удерживает единый композитный кадр без срыва
+     фазы FRC; на DC отключение энергосбережения шин не применяется (только AC),
+     а события питания пересинхронизируют маршруты (SelfHeal).
+
+5. ПРОТОКОЛ ВЕРИФИКАЦИИ, ТЕСТЫ И КРИТЕРИЙ НАСЫЩЕНИЯ
+--------------------------------------------------------------------------------
+5.1. Правила гигиены эксперимента
+  * Окно стабилизации: любые инструментальные замеры (ETW, LatencyMon, WPR/xperf,
+    PresentMon) начинать не ранее чем через 120 секунд после входа в Windows
+    (после завершения каскада 1, 5, 25, 55, 95 сек).
+  * Запрет конфликта трассировщиков: запрещено запускать LatencyMon и
+    WPR/xperf одновременно (оба захватывают NT Kernel Logger).
+  * Парный A/B-протокол: минимум 5 чередующихся парных прогонов A -> B -> A ->
+    B -> A по 120 секунд при идентичной нагрузке (p50, p95, p99, Max).
+  * Безопасный контроль сна dGPU: запрещено опрашивать видеокарту в простое
+    через nvidia-smi.exe (будит GPU из D3cold в P0, +17 Вт).
+
+5.2. Четыре фальсифицируемых теста («Убей гипотезу сам»)
+  * Тест А (PMU L2): снижение p99 промахов L2 > 15% на > 8T и > 30% при сжатии
+    на <= 8T (WPA + PMU L2 Cache Misses).
+  * Тест Б (Стенд 4+1 рук): сравнение 1) Stock; 2) v15.5 GOLD; 3) без IRQ;
+    4) Инверсия; 5) DWM=140 + Eco=Off (изолирует вклад EcoQoS = Auto).
+  * Тест В (GlobalTimer & FFT): улучшение p99 пробуждения > 15% без роста
+    DPC/ISR и гладкий спектр FFT MsBetweenPresents в PresentMon.
+  * Тест Г (GPU Queue): MsUntilRenderComplete - MsGPUActive <= 4.16 мс (240 Гц)
+    при 95–99% загрузке GPU (отделяет упор в GPU от планировщика CPU).
+
+5.3. Команды глубокого аудита ядра (xperf / WPA) и контрольные пороги
+  xperf -on PROC_THREAD+LOADER+DISPATCHER+INTERRUPT+DPC+CSWITCH -stackwalk CSwitch+ReadyThread -BufferSize 1024 -MaxFile 512 -FileMode Circular -f C:\Temp\citadel_trace.etl
+  timeout /t 15
+  xperf -stop -d C:\Temp\citadel_merged.etl
+
+  Контрольные пороги верификации:
+  * Auditor_v15.5_GOLD.ps1 : [OK]: 41..42 | [WARN]: 0..1 (InventorySvc) | [FAIL]: 0.
+  * Инструментальный A/B-стенд (GROUP_AFFINITY):
+    - DWM = 140: p99 джиттер = 1 мс (против 14 мс при DWM = 12).
+    - audiodg = 0 (FreeAudio0): расход CPU DWM = 343.8 мс (против 593.8 мс
+      при жёсткой привязке audiodg к Core 4, снижение паразитной нагрузки на 42%).
+    - Линейный цвет 1:1: GetDeviceGammaRamp() == 1:1 (Mid 128: R=G=B=32896),
+      AutoColorManagementEnabled == 0, OSLinearColorTransformCsc_Wcg_* отсутствует.
+  * ETW DXGI (ID 42) + C-States : DPC/ISR <= 0.05%; разброс P95 - P50 < 1.0 мс.
+  * WPA (CPU Usage Precise & DPC/ISR) : пики DPC <= 250 мкс на Core 4; 0 IRQ на
+    Core 0, Core 6 и Core 7 (0xC1); отсутствие Frequency Inversion в колонке
+    Effective Frequency.
+  * WPA (Память при burst-нагрузке) : Hard Faults/sec = 0 для DWM и audiodg;
+    Standby List >= 256 МБ.
+  * PresentMon : MsUntilRenderComplete - MsGPUActive <= 4.16 мс (при 240 Гц).
+
+5.4. Формальный критерий остановки (Stopping Criterion)
+  Если на протяжении >= 3 эталонных сценариев очередное изменение даёт < 5%
+  улучшения p99 целевых метрик при росте CPU Package Power > 10% (или > 3 Вт
+  в простое) — модель достигла насыщения, дальнейшее усложнение запрещено.
+
+6. ОПРОСНИК ДЛЯ НЕЗАВИСИМОГО АУДИТА РЕЛИЗА (ДЛЯ РЕЦЕНЗЕНТОВ)
+--------------------------------------------------------------------------------
+1. Оцените топологическую связку:
+   * Свободный микшер звука audiodg (CpuSet=0, EcoQoS=Off) при жёстком
+     AudioDSP IRQ (0x10) на стерильном P-ядре Core 4 (закон FreeAudio0);
+   * Одиночный сетевой L2-якорь Core 5 (0x20) при полностью чистом транзитном
+     Core 6 (инвариант 0xC1) и капсуле побега DWM = 140 (Core 2, 3, 7);
+   * Изолированный Bridge_Audio (49152), DRM-поток mfpmp (0) и линейный
+     цветовой тракт 1:1 (ACM = 0, очистка WCG CSC 3x3, DPST = 0x9250).
+2. Подтвердите корректность нативной 16-байтной структуры GROUP_AFFINITY при
+   передаче 64-битных масок в SetProcessDefaultCpuSetMasks и 100% Zero-CIM
+   реализации через COM Schedule.Service, NetworkInterface API и powrprof.dll.
+3. Укажите, есть ли в коде Citadel_MirrorCoherence_v15.5_GOLD.ps1 или
+   Auditor_v15.5_GOLD.ps1 какие-либо граничные состояния на Windows 11 24H2/25H2+.
