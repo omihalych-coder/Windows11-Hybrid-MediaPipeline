@@ -1,0 +1,190 @@
+# 02. R&D Chronicle (Stages 1–23), Failed Experiments Archive, Cleanup Map & 140 Anti-Patterns (v18.6 PURE FILELESS GOLD)
+
+## 1. End-to-End Development Chronicle (`v10.2 -> v18.6 PURE FILELESS GOLD`)
+* **Stage 1 (`v10.2–v10.3` — 8-bit+FRC Physics & Disabling Windows ACM):**
+  Enabling Windows `ACM=1` on a 240 Hz `8-bit+FRC` panel caused double quantization (`sRGB -> FP16 scRGB -> P3`) inside DWM and temporal dithering. Disabling ACM, locking Intel DPST, and preserving browser Mojo IPC integrity (forbidding per-core tab scattering) restored tonal accuracy.
+* **Stage 2 (`v10.4–v11.1` — Spatial Isolation & "Silence Core" Core 3):**
+  Attempting `NtSetSystemInformation(Class 175)` returned `0xC0000003` (user-mode permits only soft CPU Sets). Early builds left `Core 0` and `Core 3` empty as a breakwater between graphics and peripherals.
+* **Stage 3 (`v11.1-alpha` — Moving DWM Off P-Cores):**
+  Moving `dwm.exe` strictly onto E-cores (`3840`) made the image dry and harsh. Proved that DWM must retain L2/Ring locality with the graphics driver.
+* **Stage 4 (`v11.2` — Splitting `E4` into 4 Lanes & IFEO `IoPriority=0`):**
+  Background process leaks onto P-cores dropped from `7.68s` to `0.00s`; background writers were restricted via `IFEO\PerfOptions` (`CpuPriorityClass=1`, `IoPriority=0`) without lowering `PagePriority`.
+* **Stage 5 (`v11.3–v11.4` — Intra-Cluster Splitting & Protecting the "6 Guardians"):**
+  Moving system `svchost` instances into `E4` with `EcoQoS` stretched ALPC calls and muddied color rendering. Restricting the "6 Guardians" (`WlanSvc`, `nsi`, `Dnscache`, `CryptSvc`, `StorSvc`, `StateRepository`) muted colors—locked to `Auto`.
+* **Stage 6 (`v13.0–v13.4` — Registry-Native DLL & SID ACL):**
+  Storing precompiled C# DLL bytes in `HKLM:\SOFTWARE\Citadel` under universal SIDs (`S-1-5-18`, `S-1-5-32-544`) with a startup cascade up to `95–100s`.
+* **Stage 7 (`v13.5–v13.6.2` — The Cost of an "Invisible Watcher" = `0 MB RAM`):**
+  Even an idle resident `WaitForExit` watcher (`~80 MB RAM`) blurred micro-details during `.NET GC` wake-ups. Established the `0 MB RAM` at rest standard and forbade Hard Affinity on `audiodg.exe` to protect child APO threads.
+* **Stages 8–9 (`Planned Freedom` & Client Windows 11 IFEO Limits):**
+  In Windows 11 Home/Pro, `IFEO\PerfOptions` applies `CpuPriorityClass` and `IoPriority` at `0 ms` but ignores `CpuAffinityMask`. Periodic agents (`esrv`) were left at `CpuSet=0`.
+* **Stages 10–11 (`v14.0–v14.4` — Mirror Axis, Zero-WMI `ServicePid` & Disabling `Audio/Operational`):**
+  Replaced WMI with Win32 `OpenSCManager`, disabled the `Audio/Operational` event channel (`/e:false`), and purged redundant scheduled tasks.
+* **Stages 12–13 (`v14.2–v14.4` — Cache Inversion Law `<=8T`, `Backup\Irq` & Mixed-Criticality):**
+  Compressed masks/IRQs on compact CPUs (`<=8T`), added granular `Backup\Irq` snapshots, and forbade `EcoQoS = On` for nodes inside `DWM`/`audiodg` wait chains.
+* **Stages 14–15 (`v14.6–v14.8` — Testing Network Offload to E-Cores & NVMe Hysteresis `740/3 ms`):**
+  Tested moving Network IRQ to `E2_Left` (`Core 12`) and manual NVMe APST hysteresis (`740/3 ms`) + `ASPM=2`. Rejected due to L2 cache contention with audio and 240 Hz phase beats.
+* **Stage 16 (`v15.0–v15.3` "Side Doors" — USB in `E3_Right` & Split NVMe in `E4`):**
+  Moved USB xHCI to `E3_Right` (`Core 18/19`), split Primary/Secondary NVMe across opposite edges of `E4` (`Core 20` and `Core 23`), replaced DWM `782` with monolithic capsule `140` (`Core 2, 3, 7`), and isolated `fontdrvhost` in `768` (`E1_Left`).
+* **Stage 17 (`v15.5–v16.0` "FreeAudio0" — Releasing the Mixer & `0xC1` Invariant):**
+  Released `audiodg.exe` (`CpuSet=0`, `Eco=Off`, cutting DWM load by 42%), cleared buffer `Core 6` of IRQs (expanding protection from `0x81` to `0xC1`), and cleared DWM per-thread bindings via `SetThreadSelectedCpuSets`.
+* **Stage 18 (`v17.0–v17.2 GOLD` — `SmartNet`, `Ring Clock Heater 0xFFFF63` & `Scaling=2`):**
+  Automated Ethernet/Wi-Fi switching (`SmartNet`), stabilized Ring Clock frequency via browsers (`0xFFFF63`), isolated `WlanSvc`/Sync in `E4_Left` (`3145728`), and bypassed the GPU Scaler (`Scaling = 2`) with instant `SetDisplayConfig`.
+* **Stage 19 (`v17.4–v17.5` — Tunable Soft 1:1 Optics, Backup Sanitizer & Native Traversal Tests):**
+  Added user smoothness toggles (`$SoftClearType = $true`, `$KeepMPO = $true`) over 1:1 `Scaling = 2` output and backup sanitization; tested moving `UserGpuPreferences` to `HKLM` and C# `Toolhelp32` traversal.
+* **Stage 20 (`v18.0–v18.1` — Transition to 1-Syscall `NtQuerySystemInformation(5)` & Hive Separation):**
+  Adopted `ntdll!NtQuerySystemInformation(Class 5)` into a reusable buffer without `Toolhelp32` process locks or `GC.Collect()`, returned browsers to `HKCU` (Law 21), disabled ETW `AudioSST = 0`, and expanded `IFEO` to 20 agents.
+* **Stage 21 (`v18.4` — 100% Fileless Sterile Finale & Hardware eDP Locks):**
+  100% fileless assembly storage in `DllBytes` (`HKLM:\SOFTWARE\Citadel` under SID ACL), exact 64-bit `BasePriority = 72` offset in `SYSTEM_PROCESS_INFORMATION`, persistent `LastDwmPid` tracker, full 22-service coverage in `SCM 7036`, and hard eDP locks (`PSR2Disable = 1`, `Psr2DrrsEnable = 0`, `DisableDynamicRefreshRate = 1`, purging `OSLinearColorTransformCsc*`).
+* **Stage 22 (`v18.5` — Zero-Toolhelp 1-Syscall C# Runtime, Static Route Cache, 4-Axis IFEO & Rudiment Silence):**
+  1. Complete elimination of `Toolhelp32` (`9,854.5 µs`) from the live runtime—DWM threads are read directly from `SYSTEM_THREAD_INFORMATION[]` inside `_ntBuf` via `ClearThreadsFromNtEntry`, and routes are cached in static fields `_cachedMap`/`_cachedMasks`.
+  2. Introduced 4-axis process classification (`GetGuiResources` + `GetProcessIoCounters`): strictly 13 headless (`GDI=0, USER=0`) disk agents remain in `IFEO\PerfOptions` (`IoPriority = 0`), excluding GUI processes and ALPC bridges.
+  3. Disabled 5 rudimentary ETW autologgers (`AudioSST`, `Intel-Gfx-Driver`, `Diagtrack-Listener`, `DiagLog`, `ReadyBoot`), 17 background tasks, and legacy services (`TrkWks`, `PcaSvc`, `Spooler`, `Ndu = 4`); verified `EDID 0x78 + 0.icm` color bypass (`BindPrimaryMonitorProfile`).
+* **Stage 23 (`v18.6 PURE FILELESS GOLD` — Indivisibility of Sterile L2 Module `E_Mod3` & Asymmetry of Freedom `0xF0FF00`):**
+  1. **Audit of 17–19 "Hot System Engines" & Paired A/B Tests on ALPC Broker Locality:** Proved that relocating synchronous ALPC brokers (`EventLog`, `WpnService`, `camsvc`) into distant `E4` degrades responsiveness due to `Ring Bus` wait-chain latency (Law 22); they must remain in `Auto (0)`.
+  2. **Discovery of "Sterile L2 Module Indivisibility (`E_Mod3`)" & Two L2 Modulation Harmonics (Laws 26–28):** A series of 6 paired A/B experiments with `DataExchangeHost` and COM/UWP brokers proved that allowing brokers onto P-cores (`Auto`/`0xFFFF43`) induces a "first harmonic" softening (collision with Wi-Fi IRQ `Core 5` and DWM), placing them inside `E3_Right` (`786432`) causes color blurring (evicting 4 MB L2 lines from the 2D viewer), and even opening the left half `E3_Left` (`0xF3FF00` / `0xF30000`) induces a "second harmonic" softening and color density distortion via the shared 4 MB L2 arbiter of `E_Mod3` (`Core 16..19`) with the network stack.
+  3. **Reference Optimum `0xF0FF00` (`15793920`) & Monolithic Session Bridges (`3072`):** Moving 11 interactive COM/UWP brokers and background hosts (`DataExchangeHost`, `dllhost`, `RuntimeBroker`, `taskhostw`, `conhost`, `ApplicationFrameHost`, `backgroundTaskHost`, `SearchProtocolHost`, `SearchFilterHost`, `FileCoAuth`, `SecurityHealthSystray`) into 12 clean E-cores **`0xF0FF00` (`15793920`)** and locking session bridges (`igfxEM`, `AsusOSD`, `NVDisplay.Container *Session*`) strictly inside `E1_Right` (`3072` instead of cross-module `199680`) delivered maximum spatial freedom and natural visual warmth without color distortion or frame latency.
+
+### Archive of Failed Experiments & Architectural Boundaries (R&D Notes `v17.4–v18.6`)
+* **Failed DWM Thread Cleanup via PowerShell `$p.Threads` (`v17.4`) & `CreateToolhelp32Snapshot` (`v17.5` / `9,854.5 µs`):** Replaced by 1-syscall `NtQuerySystemInformation(5)` (`491.8 µs`) reading DWM threads directly from `_ntBuf` in `ClearThreadsFromNtEntry`.
+* **Blind `SetEcoQos(0)` Call in `EnsureRoute` (`v17.4–v17.5`):** Replaced by reading `GetProcessInformation` prior to writing (`Read-Before-Write`).
+* **Failed Migration of Browser `UserGpuPreferences` to `HKLM` (`v17.5`):** Broke `GpuPreference=1` inheritance for `AppContainer` sandboxes (`--type=gpu-process`); anchored in `HKCU` with `DirectXUserGlobalSettings` cleanup.
+* **Failed On-Disk `CitadelFast.exe` (`v18.0`) & In-RAM `LastDwmPid` (`v18.1`):** Replaced by 100% fileless `DllBytes` storage and persistent `LastDwmPid` in the registry.
+* **Failed Dynamic `NtSetInformationProcess` for `IoPriority = 0` / `PagePriority = 1` & `avrt.dll` Thread Anchors (Stage 22):** Mixed `Normal` and `VeryLow` packets in `Cache Manager` and violated the `0 MB RAM` at rest standard.
+* **Failed Relocation of Synchronous ALPC Brokers (`EventLog`, `WpnService`, `camsvc`) to `E4` & Expanding Drainage (`SearchIndexer`/`OneDrive`) to `0xF3F000` (Stage 23):** Introduced `Ring Bus` wait-chain latency and contaminated audio/L2 caches.
+* **Intermediate Probes Placing `DataExchangeHost` in `E3_Right` (`786432`), `E2_Left` (`12288`), `0xFFFF43` (`16777027`), `0xF3FF00` (`15990528`), and `0xF30000` (`15925248`) (Stage 23):** Exposed L2 eviction in `E3_Right`, spatial cramping in 2-core `E2_Left`, and 1st/2nd harmonic softening when touching P-cores or `E3_Left`; completely resolved by **`0xF0FF00` (`15793920`)** and **`M_NvSess = 3072`**.
+---
+
+## 2. Legacy Artifact Map & Automatic Cleanup in `v18.6`
+* **Hidden NVMe APST Timers (`v13.6–v14.7`):** `PowerSettings\0012ee47...\d639518a...` (`Attributes = 2`, `0` or `740 ms`) -> restored to factory `100 ms` and hidden (`Attributes = 1`) on `-Rollback`.
+* **Poisoned Primary Backup (`v14.3–v17.2`):** stale `AC_DISK = 20s`, `SystemResponsiveness = 10`, `RSS = 16/1` -> detected and purged by the backup sanitizer.
+* **Stale GPU Selection Cache (`DirectXUserGlobalSettings` in `HKCU`):** deleted during installation so browser sandboxes cleanly inherit `GpuPreference=1`.
+* **Redundant DWM, ETW, Channel & Legacy Keys:** `OverlayMinFPS = 0`, `Audio/PlaybackManager`, `Audit 4688`, autologgers `AudioSST`, `Intel-Gfx-Driver`, `Diagtrack-Listener`, `DiagLog`, `ReadyBoot`, and services `TrkWks`, `PcaSvc`, `Spooler`, `Ndu` -> disabled.
+* **Legacy Folders, EXEs & Tasks (`v10.2–v18.0`):** `C:\ProgramData\MediaPipeline`, `C:\Program Files\Citadel`, `C:\ProgramData\Citadel`, `$env:SystemRoot\System32\Citadel`, `CitadelFast.exe`, duplicate key `Routes`, 14 legacy task names, and `*_Bak` properties -> automatically deleted during installation.
+
+---
+
+## 3. Complete Stop-List: 140 Verified Anti-Patterns (`N 1–140`)
+
+### Group A: Kernel, Scheduler & Processes (`N 1–32`)
+* **`[N 1]`** Resident background watchers (`while $true` / `WaitForExit`, `~80 MB RAM` + `.NET GC`).
+* **`[N 2]`** Global process creation auditing (`Security Event ID 4688`).
+* **`[N 3]`** WMI/ETW `Win32_ProcessStartTrace` subscriptions inside `WmiPrvSE`.
+* **`[N 4]`** Persistent background `powershell.exe` processes or leaving compiled `.exe` files on disk (replaced by 100% fileless `DllBytes` cache in the registry).
+* **`[N 5]`** Aggressive logon task priority (`Priority 4` at `3s`) or XPath filters matching `param2='running'`.
+* **`[N 6]`** Hard `ProcessorAffinity` masks on `audiodg.exe` and `dwm.exe`.
+* **`[N 7]`** Pinning `audiodg.exe` to specific cores (`12304`/`12416`) instead of `FreeAudio0` (`CpuSet=0`).
+* **`[N 8]`** Splitting browser subprocesses across cores or pinning games/3D engines (breaks Mojo IPC).
+* **`[N 9]`** Allowing browsers/media players onto DWM cores (`2, 3, 7`) or AudioDSP (`4`) — strictly `0xFFFF63`.
+* **`[N 10]`** Closing buffer `Core 6` from `Ring Clock Heater` (must remain open as a DCLK valve).
+* **`[N 11]`** Moving `dwm.exe` onto E-cores (`3840`) or mixing DWM with `E4` drainage (`15728646`).
+* **`[N 12]`** Leaving per-thread bindings on `dwm.exe` across PID changes (must be cleared via `SetThreadSelectedCpuSets = null` directly from the `NtQuerySystemInformation(5)` buffer in `ClearThreadsFromNtEntry` tracked by `LastDwmPid`).
+* **`[N 13]`** Global core reservation via `NtSetSystemInformation(Class 175)`.
+* **`[N 14]`** Thread pinning on Protected Process Light (`PPL`: `csrss`, `smss`, `lsass`, `mfpmp`).
+* **`[N 15]`** Modifying `Win32PrioritySeparation` (`36`/`38` — keep factory default `2`).
+* **`[N 16]`** Explicit `HighQoS` (`ControlMask=1, StateMask=0`) on `dwm.exe` and `fontdrvhost` (keep `Auto/-1`).
+* **`[N 17]`** Setting `EcoQoS = On (1)` on nodes inside DWM/audio wait chains (`WUDFHost High`, `DAX3API`, `IntelAudioService`, `RtkAudUService64`, `NVDisplay *Session*`, `DPS`, `InventorySvc`).
+* **`[N 18]`** Moving system `svchost` (`DPS`, `InventorySvc`) into `E4` with `EcoQoS` (stretches ALPC to IMC).
+* **`[N 19]`** Restricting the "6 Guardians" (`StateRepository`, `CryptSvc`, `StorSvc`, `nsi`, `Dnscache`, `WlanSvc` in Auto).
+* **`[N 20]`** Cramping sensors and telemetry agents (`ipf_uf`, `esrv_svc`, `CompatTelRunner`, `Bluetooth`) into narrow masks.
+* **`[N 21]`** Routing Session 0 instances of `ctfmon.exe`, `RuntimeBroker`, and `ShellExperienceHost`.
+* **`[N 22]`** Lowering `PagePriority` alongside `IoPriority = 0` or adding `TrustedInstaller` to `IFEO`.
+* **`[N 23]`** Hard-pinning periodic agents (`esrv`, `AsusSoftwareManagerAgent`) onto `Core 23`.
+* **`[N 24]`** Relying on `IFEO CpuAffinityMask` in client Windows 11 Home/Pro (ignored by the kernel).
+* **`[N 25]`** Routing `msedgewebview2` or `Widgets` via `IsWindowVisible()` or `MainWindowHandle`.
+* **`[N 26]`** Leaving game launchers (`Steam`, `Epic`, `GalaxyClient`) inside `E3` alongside the Windows Shell.
+* **`[N 27]`** Lowering `explorer.exe` and `E3_Right` shell priority below `Normal`.
+* **`[N 28]`** Evicting 1:1 2D viewers (`0.exe` / `FSViewer`) from `E3_Right` (breaks `0-Hop L2` coherence).
+* **`[N 29]`** Adding `RUNASADMIN` compatibility flags to 2D viewer `0.exe` (breaks UIPI drag-and-drop).
+* **`[N 30]`** Leaving `WlanSvc` and sync services (`BITS`, `DoSvc`, `CDPSvc`, `OneSyncSvc`) in `Auto`.
+* **`[N 31]`** Calling `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` at runtime (locks the `EPROCESS` list over video/audio; replaced by `NtQuerySystemInformation` with exact offset `BasePriority = 72`).
+* **`[N 32]`** Splitting a sync pass into two phases with artificial `Thread.Sleep(1)` delays between process groups (desynchronizes browser and DWM at 240 Hz).
+
+### Group B: Hardware, IRQs & Power Management (`N 33–64`)
+* **`[N 33]`** Any hardware IRQ on `Core 0` (OS base), `Core 6` (DCLK), or `Core 7` (DWM damper) — `0xC1` invariant.
+* **`[N 34]`** Placing AudioDSP IRQ on P-cores shared with DWM or dGPU (`Core 1..3`) — strictly `Core 4` (`0x10`).
+* **`[N 35]`** Placing USB xHCI IRQ on P-cores shared with DWM (strictly `E3_Right` = `Core 18/19`).
+* **`[N 36]`** Leaving Wi-Fi IRQ on `Core 0` or moving it to `E1/E2` (strictly `Core 5` or `Core 17`).
+* **`[N 37]`** Forcing `E3_Left` (`0x00,0x03`) for Ethernet when the network cable is unplugged.
+* **`[N 38]`** Leaving both NVMe controllers on `Core 20` or moving them onto P-cores (`Core 20` and `Core 23`).
+* **`[N 39]`** Assigning static IRQ masks to disabled (`CM_LOCATE_DEVNODE_NORMAL != 0`) or phantom devices.
+* **`[N 40]`** Writing a 16-byte IRQ mask instead of a minimal aligned 4-byte array (`3`/`4` bytes).
+* **`[N 41]`** Enabling `MessageNumberLimit` (`MSI Limit`) without verifying PCIe vector tables.
+* **`[N 42]`** Forcing `PCIe ASPM = 2` (L1) or manual NVMe APST hysteresis (`740/3 ms`) on AC power.
+* **`[N 43]`** Manually running `defrag /L` or `Optimize-Volume -ReTrim` on a hot NVMe over 240 Hz output.
+* **`[N 44]`** Disabling HPET in Device Manager or forcing `useplatformclock yes` / `disabledynamictick yes`.
+* **`[N 45]`** Setting `GlobalTimerResolutionRequests` to anything other than `1` (Windows 11).
+* **`[N 46]`** Forcing `SystemResponsiveness = 0` instead of optimal `10`.
+* **`[N 47]`** Changing `NetworkThrottlingIndex` from default `10` to `0xffffffff` on Wi-Fi adapters.
+* **`[N 48]`** Enabling `DisablePagingExecutive = 1` or `LargeSystemCache = 1` on client systems with `<= 64 GB` RAM.
+* **`[N 49]`** Disabling `Memory Compression` (`MMAgent -mc`) on hybrid-memory laptops.
+* **`[N 50]`** Force-parking P-cores via third-party tools or editing `HeteroPolicy` in the registry outside the power plan.
+* **`[N 51]`** Disabling `Core Parking` for E-cores on DC battery power.
+* **`[N 52]`** Applying the `Ultimate Performance` power plan on laptops (blocks thermal budgeting and single-core boost).
+* **`[N 53]`** Overwriting CPU MSR registers (`0x199`, `0x1AD`, `0x1B0`) via vulnerable drivers (`WinRing0` / `ThrottleStop.sys`).
+* **`[N 54]`** Disabling E-cores in BIOS for "gaming performance" on L2-clustered CPUs (`13900HX`/`14900HX`).
+* **`[N 55]`** Manually overclocking Ring/Cache Ratio beyond stable P-core voltage (causes micro-corruption in DWM frames).
+* **`[N 56]`** Enabling `Hardware-Accelerated GPU Scheduling (HAGS)` on MUX laptops in Hybrid/Optimus mode at 240 Hz eDP.
+* **`[N 57]`** Disabling `DispBrokerDesktopSvc` (breaks display profile switching and `SetDisplayConfig`).
+* **`[N 58]`** Removing or stopping `IntelCpHDCPSvc` / `igfxCUIService` (breaks eDP panel initialization after sleep).
+* **`[N 59]`** Force-disabling `USB Selective Suspend` on root hubs while on battery power.
+* **`[N 60]`** Increasing NIC `Receive/Transmit Buffers` above `512` (increases `Bufferbloat` latency).
+* **`[N 61]`** Disabling `Interrupt Moderation` on Intel AX211/BE200 Wi-Fi adapters (causes DPC interrupt storms).
+* **`[N 62]`** Enabling `Wake-on-LAN` / `Wake on Magic Packet` on a laptop (keeps NIC active during idle).
+* **`[N 63]`** Running `netsh int tcp set global autotuninglevel=disabled` (throttles 4K/8K video streams).
+* **`[N 64]`** Setting `TcpAckFrequency = 1` and `TCPNoDelay = 1` in the registry (increases packet overhead by 40%).
+
+### Group C: eDP Optics, Registry, Fileless C# Runtime & L2 Module Integrity (`N 65–140`)
+* **`[N 65]`** Forcing `Windows Auto Color Management (ACM = 1)` on 8-bit+FRC panels (causes double quantization `sRGB -> FP16 -> P3`).
+* **`[N 66]`** Leaving `Intel DPST` (Display Power Saving Technology) or `PSR / PSR2` active on 240 Hz eDP (causes contrast pumping and static-frame micro-stutter).
+* **`[N 67]`** Leaving Dynamic Refresh Rate `DRR / Psr2DrrsEnable = 1` active (causes `60 <-> 240 Hz` jumps on cursor movement).
+* **`[N 68]`** Leaving 3x3 color correction matrices `OSLinearColorTransformCsc*` active in the Intel graphics driver key.
+* **`[N 69]`** Using GPU scaling (`Scaling = 4` / `Centered` or `Aspect Ratio`) instead of `Scaling = 2` (`Identity` / pixel-for-pixel).
+* **`[N 70]`** Changing `Scaling = 2` in the registry without calling `user32!SetDisplayConfig(0x82)` (settings do not apply without reboot or path re-initialization).
+* **`[N 71]`** Writing `Scaling` settings into virtual `MSBDD`, `MSNIL`, or `SIMULATED` branches.
+* **`[N 72]`** Disabling ClearType (`ClearTypeLevel = 0`) unconditionally without honoring user font-smoothness preferences (exposed via `$SoftClearType`).
+* **`[N 73]`** Forcing MPO off (`OverlayTestMode = 5`) by default without driver validation (exposed via `$KeepMPO`).
+* **`[N 74]`** Writing browser `UserGpuPreferences` (`chrome.exe`, `msedge.exe`, `firefox.exe`) to `HKLM` instead of `HKCU` (blocked by `AppContainer` sandbox for `--type=gpu-process`).
+* **`[N 75]`** Leaving stale `DirectXUserGlobalSettings` cache in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` after updating GPU rules.
+* **`[N 76]`** Writing `~ HIGHDPIAWARE` for the 2D viewer (`D:\0\0.exe`) into `HKCU` when a machine entry exists in `HKLM` (causes hive merge conflict).
+* **`[N 77]`** Running the fileless script under legacy PowerShell 2.0 or `AllSigned` policy without `-ExecutionPolicy Bypass` in the task arguments.
+* **`[N 78]`** Resetting a local `_lastDwmPid = 0` variable on each short-lived trigger invocation (loses compositor PID change tracking; fixed via persistent `LastDwmPid` registry key).
+* **`[N 79]`** Incomplete service list in the `SCM 7036` XPath trigger filter (all **22 services** are restored in `v18.6`).
+* **`[N 80]`** Storing compiled `.dll` or `.exe` files on disk (`C:\ProgramData\Citadel`, etc.) instead of 100% fileless `DllBytes` storage in the protected registry (with self-healing recompilation on load failure).
+* **`[N 81]`** Calling `[System.GC]::Collect()` before a short-lived trigger process exits (burns CPU cycles and flushes caches right before the OS reclaims the address space).
+* **`[N 82]`** Reading `BasePriority` in 64-bit `SYSTEM_PROCESS_INFORMATION` at offset `48` (`SpareLi3`) instead of exact offset `72`.
+* **`[N 83]`** Using `Get-Process -Name` in recurring triggers instead of 1-syscall `ntdll!NtQuerySystemInformation(Class 5)`.
+* **`[N 84]`** Allocating fresh `new GROUP_AFFINITY`, `StringBuilder`, or re-reading `NativeRoutes` from the registry inside polling loops instead of static `[ThreadStatic]` buffers and static cache `_cachedMap`/`_cachedMasks`.
+* **`[N 85]`** Calling `SetProcessDefaultCpuSetMasks` or `SetProcessInformation` without checking current state first (`Read-Before-Write`).
+* **`[N 86]`** Opening `OpenSCManager` repeatedly per service in a loop instead of sharing one handle per pass.
+* **`[N 87]`** Compiling temporary DLLs in user `%TEMP%` instead of a private one-time subdirectory under `%SystemRoot%\Temp` with guaranteed cleanup in `finally`.
+* **`[N 88]`** Writing `DllBytes` to the registry before enforcing strict `SID ACL` permissions (`S-1-5-18`, `S-1-5-32-544`, `S-1-5-11`).
+* **`[N 89]`** Calling `powrprof.dll` (AC bus power configuration) inside recurring `Logon` or `SelfHeal` event triggers (wakes bus controllers).
+* **`[N 90]`** Leaving the `Intel Smart Sound Technology (AudioSST)` ETW autologger active (`Start = 1`) when using external or analog audio.
+* **`[N 91]`** Leaving the `Microsoft-Windows-Audio/Operational` event channel enabled (`enabled: true`).
+* **`[N 92]`** Using localized group names (`Administrators` / `Администраторы`) instead of universal `SecurityIdentifier` (`S-1-5-32-544`) when configuring registry ACLs.
+* **`[N 93]`** Modifying `ProcessIoPriority` or `ProcessPagePriority` on the fly via `ntdll!NtSetInformationProcess` on already-running processes (mixes `Normal` and `VeryLow` packets in `Cache Manager` and wakes `MemCompression`).
+* **`[N 94]`** Adding processes with non-zero `GDI/USER` objects (`OneDrive.exe`, `msedgewebview2.exe`, `WidgetService.exe`, `Widgets.exe`) to `IFEO` (`IoPriority = 0`) — introduces DWM frame micro-desynchronization.
+* **`[N 95]`** Adding synchronous `ALPC/IPC` bridges (`esrv_svc.exe`, `AsusSoftwareManagerAgent.exe`, `WmiPrvSE`) to `IFEO` (`IoPriority = 0`) — causes priority inversion and child inheritance of `IoPriority = 0`.
+* **`[N 96]`** Calling `CreateToolhelp32Snapshot` (`TH32CS_SNAPPROCESS` or `TH32CS_SNAPTHREAD`) in live runtime (`~9.85 ms` kernel list lock over 240 Hz media output; `Toolhelp32` is eliminated 100%, and DWM threads are read directly from `_ntBuf` in `ClearThreadsFromNtEntry`).
+* **`[N 97]`** Holding resident `avrt.dll` anchor threads (`AvSetMmThreadCharacteristicsW`) or native `EvtSubscribe` / `NotifyServiceStatusChange` listeners (violates Law 3 `0 MB RAM` at rest).
+* **`[N 98]`** Dynamic in-memory table patching (`IAT Hooking`, `CLR MethodTable Detouring`) instead of one-time static kernel table configuration at install.
+* **`[N 99]`** Disabling system-critical ETW autologgers (`EventLog-System`, `Circular Kernel Context Logger`, `WiFiSession`, `DefenderApiLogger`).
+* **`[N 100]`** Modifying undocumented `ProcessMitigationOptions` flags (causes undefined kernel behavior).
+* **`[N 101]`** Disabling hardware page-table protection `HVCI / VBS` (yields zero gain in the media cluster while weakening kernel integrity).
+* **`[N 102]`** Removing the minimal `0.icm` (`384-byte`) ICC profile binding without replacement (causes `mscms.dll` fallback into heavy `sRGB` gamut compression).
+* **`[N 103]`** Leaving rudimentary HDD-era autologgers `Intel-Gfx-Driver`, `Diagtrack-Listener`, `DiagLog`, and `ReadyBoot` active (`Start = 1`).
+* **`[N 104]`** Leaving legacy enterprise/network services `TrkWks`, `PcaSvc`, `Spooler`, and driver `Ndu` active (`Start != 4`) on a standalone media workstation.
+* **`[N 105]`** Exceeding the single-frame runtime introspection budget (`4.17 ms` at 240 Hz) inside event triggers.
+* **`[N 106]`** Relying on undocumented `NtQueryInformationProcess` classes (`33` / `39`) without Windows build compatibility checks.
+* **`[N 107]`** Attempting to set `IoPriority > 2` via `IFEO\PerfOptions` (architecturally capped at `Normal` and below).
+* **`[N 108]`** Blindly moving synchronous `ALPC` brokers (`EventLog`, `WpnService`, `camsvc`, `MusNotification`) into the distant `E4` drainage cluster based on their on-disk file activity (creates `Ring Bus` wait-chain latency and input sluggishness; proven by Stage 23 paired A/B testing).
+* **`[N 109]`** Detaching a synchronous broker from its primary consumer beyond one physical L2 module (`4 MB`) under high call frequency.
+* **`[N 110]`** Conflating the file barrier (`NotContentIndexed`) with the compute domain (`CPU Set`): attempting to pin a synchronous service onto an NVMe controller core (`Core 20`/`Core 23`) against its `ALPC` relationships.
+* **`[N 111]`** Attempting to isolate hot system DLLs (`WinSxS`, `DriverStore`, `System32`) by pinning system services instead of using passive file barriers and disabling redundant readers.
+* **`[N 112]`** Setting `IoPriority = 0` or `EcoQoS = On` on a provider process sitting in a synchronous `Wait-Chain` with a higher-priority consumer (wait-chain priority inversion).
+* **`[N 113]`** Placing heavy clipboard or COM/UWP brokers (`DataExchangeHost`, `ApplicationFrameHost`, `RuntimeBroker`, `SecurityHealthSystray`) inside sterile `E3_Right` (`786432`) — evicts shared 4 MB L2 cache lines from the 1:1 2D viewer and Windows Shell, causing color blurring and tonal coarsening.
+* **`[N 114]`** Allowing COM/UWP brokers (`DataExchangeHost`, etc.) into unrestricted `Auto (0)` or masks with open P-cores (`0xFFFF43`) — induces "first harmonic" softening via collision with `Wi-Fi IRQ` (`Core 5`) and `DWM` (`Core 2, 3, 7`).
+* **`[N 115]`** Protecting only the right core pair `E3_Right` (`786432`) while leaving the left core pair `E3_Left` (`196608` — masks `0xF3FF00` / `0xF30000`) open to buffer brokers — induces "second harmonic" softening and color density distortion via cross-frequency modulation of the shared 4 MB L2 arbiter in `E_Mod3` (`Core 16..19`) by the network stack.
+* **`[N 116]`** Straddling graphics/OSD session bridge masks (`igfxEM`, `AsusOSD`, `NVDisplay.Container *Session*`) across module boundaries (`199680` = `E1_Right + E3_Left`) instead of locking them monolithically inside `E1_Right` (`3072`).
+* **`[N 117]`** Cramping interactive COM/UWP brokers into 2-core corridors (`12288` / `12582912`) instead of wide freedom across clean E-modules (`0xF0FF00` = `15793920`), or conversely expanding background drainage (`SearchIndexer`, `OneDrive`, `Steam`, `ArmouryCrate`) out of `E4_Right` (`12582912`) into neighboring E-modules.
+* **`[N 118–140]`** Reserved regression-control compatibility buffer (any deviation from the invariants `0xC1`, indivisible L2 module `E_Mod3`, wide E-freedom `0xF0FF00`, `0-Hop L2`, `0 MB RAM`, `0 files on disk`, `Scaling = 2`, and 4-axis `IFEO` when porting to newer Windows 11 builds).

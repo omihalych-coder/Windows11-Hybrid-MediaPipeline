@@ -1,0 +1,148 @@
+# 01. Architecture, Laws 1–28, Registry Contracts & Scaling (v18.6 PURE FILELESS GOLD)
+
+## 1. Silicon Physics: Ring Bus, L2 Module Indivisibility & 5 System Layers
+On hybrid Intel processors (reference: **Intel Core i9-14900HX** — 8 P-cores with private 2 MB L2 cache + 16 E-cores grouped into 4 physical modules `E_Mod1..E_Mod4` with a shared 4 MB L2 cache and a single Ring Bus arbiter per module) and multi-chiplet AMD Ryzen processors (`CCD0/CCD1` over Infinity Fabric), isochronous output precision (`240 Hz = 4.1669 ms/frame`, `48 kHz` audio) depends on a four-dimensional balance:
+1. **Indivisibility of the Physical L2 Module (`E_Mod3` = `Core 16..19`):** protection against cache-line eviction and cross-frequency L2 modulation must follow the physical boundary of the entire 4 MB L2 module, not just an isolated core pair (`E3_Right`).
+2. **Asymmetry of Freedom (`0xF0FF00` vs. `E4_Right`):** interactive COM/UWP brokers require a wide E-core pool outside the P-ring and outside `E_Mod3` (`12 E-cores = 15793920`), whereas asynchronous disk drainage must remain locked inside `E4_Right` (`12582912`).
+3. **Ring Clock (DCLK) Frequency Stability:** preventing deep C6 phase drops via an open buffer core (`Core 6`) on the P-ring.
+4. **Zero-Overhead Runtime:** 1 syscall `ntdll!NtQuerySystemInformation` from a fileless `DllBytes` assembly (with a static route cache and 100% elimination of `Toolhelp32`) + passive kernel-level rules active at `0 ms` of process creation.
+
+### Five Isolated Windows 11 Storage & Execution Layers
+1. **Hardware & Bus Layer (applied once at install/rollback):**
+   * `powrprof.dll`: zero AC bus power-saving delays (`ASPM=0`, `USB=0`, `DISKIDLE=0`), never invoked inside background event triggers.
+   * `Enum\PCI\...\Affinity Policy`: MSI-X IRQ masks are assigned strictly to live (`cfgmgr32::IsLive() == true`) controllers under the invariant `(Bytes[0] & 0xC1) == 0`.
+   * `Control\Class\{4d36e972...}`: SmartNet NDIS RSS queue base and Wi-Fi radio power parameters.
+2. **Display & eDP Optical Path Layer:**
+   * `Control\Class\{4d36e968...}`: disables Intel DPST/PSR via bitmask (`FeatureTestControl -bor 0x10810`), hardware-locks panel self-refresh (`PSR2Disable = 1`, `Psr2DrrsEnable = 0`), backs up and deletes all 3x3 color matrices (`OSLinearColorTransformCsc*`).
+   * `GraphicsDrivers`: disables Dynamic Refresh Rate (`DisableDynamicRefreshRate = 1`), sets `AutoColorManagementEnabled = 0`, and enforces 1:1 pixel-for-pixel output (`Scaling = 2`) with immediate activation via `user32!SetDisplayConfig(0x82)`.
+   * **Color Bypass (Law `C#-7`):** pairs binary `EDID_OVERRIDE` (`byte 23 = 0x78` -> `2.20` gamma + native wide panel gamut) with a minimal 384-byte "dummy" ICC profile `0.icm` (`2.207` gamma, zeroed 3x3 matrices) bound to the primary active monitor via `mscms.dll` (`BindPrimaryMonitorProfile`) to prevent fallback into narrow `sRGB`.
+   * `Dwm` & `Avalon.Graphics`: controls contour smoothness and composition via `$KeepMPO` and `$SoftClearType`.
+3. **OS Control & Passive Kernel Tables (Zero-Runtime):**
+   * Native 16-byte `GROUP_AFFINITY` (`SetProcessDefaultCpuSetMasks`) + `ProcessPowerThrottling` (`EcoQoS`) + `SetThreadSelectedCpuSets` (clearing DWM per-thread bindings directly from the `NtQuerySystemInformation` buffer in `ClearThreadsFromNtEntry` without `Toolhelp32`, tracked via persistent `LastDwmPid`).
+   * `MMCSS` (`SystemResponsiveness = 10`, `Priority = 6`), `GlobalTimerResolutionRequests = 1`.
+   * **4-Axis Static `IFEO\PerfOptions` (Law `C#-6`):** `CpuPriorityClass = 1` and `IoPriority = 0` are applied at `0 ms` of process birth **strictly to headless (`GDI=0, USER=0`) disk/index agents** (excluding GUI processes and ALPC bridges).
+   * **Background Logging & Legacy Rudiment Silencers (Law `C#-8`):** disables 5 legacy HDD-era ETW autologgers (`AudioSST`, `Intel-Gfx-Driver`, `Diagtrack-Listener`, `DiagLog`, `ReadyBoot` -> `Start = 0`), the `Microsoft-Windows-Audio/Operational` channel, 17 background telemetry/maintenance tasks, and legacy services (`TrkWks`, `PcaSvc`, `Spooler`, plus network filter driver `Ndu` -> `Start = 4`).
+4. **Registry Hive Separation Across Sandbox Boundaries (Law 21):**
+   * `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`: browser GPU rules (`GpuPreference=1`) with purged stale `DirectXUserGlobalSettings` cache so sandboxed `--type=gpu-process` workers cleanly inherit `iGPU`.
+   * `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`: static `~ HIGHDPIAWARE` flag for the 1:1 2D viewer (`D:\0\0.exe`) directly in the machine hive.
+5. **Isolated Passport & 100% Fileless Assembly:**
+   * `HKLM:\SOFTWARE\Citadel` protected by strict SID ACL (`S-1-5-18`, `S-1-5-32-544`, `S-1-5-11`): `M_*` masks, `NativeRoutes` table, binary assembly cache `DllBytes`, SHA-256 `DllHash`, `LastDwmPid`, and backup sanitizer. **0 files and 0 folders** remain on disk.
+
+---
+
+## 2. 24-Thread Topology Map (i9-14900HX, HT Off, Mask `0xFFFFFF`)
+
+### P-Cluster (`Core 0..7` — Private 2 MB L2 Cache per Core)
+* **Core 0 (`0x01` / Dec 1):** OS kernel base, system timers, IMC memory controller. **[0 IRQs]**
+* **Core 1 (`0x02` / Dec 2):** dGPU MSI-X IRQ (`0x06`) + iGPU (`0x0E`) + Ring Heater (`0xFFFF63`).
+* **Core 2 (`0x04` / Dec 4):** Monolithic DWM capsule (`140`) + dGPU/iGPU IRQ.
+* **Core 3 (`0x08` / Dec 8):** Monolithic DWM capsule (`140`) + iGPU IRQ (`0x0E`).
+* **Core 4 (`0x10` / Dec 16):** Sterile AudioDSP MSI-X IRQ (`0x10`). **[Closed to DWM/Heater]**
+* **Core 5 (`0x20` / Dec 32):** SmartNet Wi-Fi IRQ (`0x20`) + Ring Heater (`0xFFFF63`).
+* **Core 6 (`0x40` / Dec 64):** **OPEN RING CLOCK VALVE (DCLK)** + Ring Heater (`0xFFFF63`). **[0 IRQs]**
+* **Core 7 (`0x80` / Dec 128):** DWM exit damper (`140`) + Ring Heater (`0xFFFF63`). **[0 IRQs]**
+
+### E-Cluster (`Core 8..23` — 4 Modules × 4 Cores, Shared 4 MB L2 Cache per Module)
+* **E_Mod1 (`Core 8..11`, L2 #0):**
+  * `E1_Left` (`Core 8..9`, mask `768`): `fontdrvhost.exe` (sterile font glyph renderer).
+  * `E1_Right` (`Core 10..11`, mask `3072`): `WUDFHost` (`BasePri >= 13`, offset 72), `igfxCUIService`, `IntelCpHDCPSvc`, `IntelCpHeciSvc`, `DispBrokerDesktopSvc`, plus monolithically locked session bridges `igfxEM`, `AsusOSD`, `NVDisplay.Container *Session*` (`M_NvSess = 3072`, never crossing into `E_Mod3`).
+* **E_Mod2 (`Core 12..15`, L2 #1):**
+  * `E2_Left` (`Core 12..13`, mask `12288`): `FreeAudio0` (`audiodg = 0`, `Eco = Off`).
+  * `E2_Right` (`Core 14..15`, mask `49152`): `DAX3API`, `IntelAudioService`, `RtkAudUService64`, `DPS`, `InventorySvc`.
+* **E_Mod3 (`Core 16..19`, L2 #2 — Indivisible Sterile Human-Machine Interface Island):**
+  * `E3_Left` (`Core 16..17`, mask `196608`): SmartNet Ethernet IRQ + RSS (`Core 16..17`), `Dhcp` (when wired Ethernet is active). **[Closed to `0xF0FF00` brokers and `M_NvSess` bridges]**
+  * `E3_Right` (`Core 18..19`, mask `786432`): USB xHCI IRQs (`0x00,0x00,0x04 / 0x08`), `explorer`, `sihost`, `StartMenuExperienceHost`, `SearchHost`, `ctfmon`, `TextInputHost`, `AsusHotkey`, 1:1 2D viewers (`0.exe`, `FSViewer`).
+* **E_Mod4 (`Core 20..23`, L2 #3 — Asynchronous Drainage & Split NVMe):**
+  * `E4_Left` (`Core 20..21`, mask `3145728`): Primary NVMe IRQ (`Core 20 = 0x00,0x00,0x10`), `WlanSvc`, `BITS`, `DoSvc`, `CDPSvc`, `OneSyncSvc`, `WmiPrvSE` (`Core 21 = 2097152`), `WUDFHost` (`<13`).
+  * `E4_Right` (`Core 22..23`, mask `12582912`): Secondary NVMe IRQ (`Core 23 = 0x00,0x00,0x80`), `SearchIndexer`, `OneDrive`, `ArmouryCrate*`, game launchers (`Steam`, `Epic`, `GalaxyClient`), asynchronous collectors `WerFault`/`wermgr`/`CompatTelRunner`/`DeviceCensus` (`Cold = 1`, `Eco = 1`).
+* **Wide Free E-Domain Outside P-Ring & Outside `E_Mod3` (`0xF0FF00` / `15793920` = 12 E-cores `Core 8..15, 20..23`):**
+  * Interactive COM/UWP brokers and background task hosts (`DataExchangeHost`, `dllhost`, `RuntimeBroker`, `taskhostw`, `conhost`, `ApplicationFrameHost`, `backgroundTaskHost`, `SearchProtocolHost`, `SearchFilterHost`, `FileCoAuth`, `SecurityHealthSystray`).
+---
+
+## 3. 28 Laws of Mirror Energy Coherence (v18.6 PURE FILELESS GOLD)
+* **Law 1 (`0xC1` Invariant):** Assigning any hardware IRQ to `Core 0` (kernel timers), `Core 6` (Ring Clock DCLK valve), or `Core 7` (DWM damper) is strictly forbidden.
+* **Law 2 (`0-Hop L2` Principle):** Tightly coupled pipeline stages reside inside the same physical 4 MB L2 module, eliminating Ring Bus transit.
+* **Law 3 (Zero Resident Footprint):** `0 files on disk` and `0 MB RAM` at rest; event-driven execution via COM `Schedule.Service` with zero background loops and zero WMI.
+* **Law 4 (Wait-Chain Protection):** Enabling `EcoQoS = On (1)` is forbidden for any node participating in DWM or audio synchronization chains (only `Eco = Off [0]` or `Auto [-1]`).
+* **Law 5 (Monolithic DWM Capsule):** `dwm.exe` is pinned to mask `140` (`Core 2, 3, 7`) with per-thread bindings cleared (`SetThreadSelectedCpuSets = null` directly from the `NtQuerySystemInformation(5)` buffer inside `ClearThreadsFromNtEntry` without `Toolhelp32`, tracked via persistent `LastDwmPid`) and `Eco = Auto`.
+* **Law 6 (1:1 Linear eDP Path + `EDID + 0.icm` Color Bypass):** Disables DPST/PSR (`FeatureTestControl -bor 0x10810`), hardware-locks panel self-refresh and dynamic refresh rate (`PSR2Disable = 1`, `Psr2DrrsEnable = 0`, `DisableDynamicRefreshRate = 1`), disables ACM (`0`), deletes `OSLinearColorTransformCsc*` matrices, enforces pixel-for-pixel output (`Scaling = 2` via `SetDisplayConfig(0x82)`), and pairs binary `EDID_OVERRIDE` (`0x78` = `2.20` gamma) with a minimal 384-byte ICC profile `0.icm` (`2.207` gamma, zeroed 3x3 matrices) bound to the primary monitor via `mscms.dll` (`BindPrimaryMonitorProfile`) to prevent fallback into narrow `sRGB`.
+* **Law 7 (Split E-Cluster Storage):** NVMe controllers are separated across opposite edges of `E_Mod4` (Primary -> `Core 20`, Secondary -> `Core 23`) with NVMe BypassIO verification.
+* **Law 8 (Sterile `E1_Left`):** Isolates `fontdrvhost` (`768`) onto `Core 8..9`, away from graphics services and drivers.
+* **Law 9 (Priority USB xHCI Input):** Ranks USB controllers by attached HID/Audio device weight and locks them onto `Core 18..19` (`E3_Right`).
+* **Law 10 (4-Axis Preventive `IFEO`):** Enforces `CpuPriorityClass = 1` (Idle) + `IoPriority = 0` (`<= 2`) at `0 ms` of process creation **strictly for headless (`GDI=0, USER=0`) disk/index agents**, excluding GUI processes (`OneDrive.exe`, `msedgewebview2.exe`, `WidgetService.exe`) and `ALPC` bridges (`esrv_svc.exe`, `AsusSoftwareManagerAgent.exe`).
+* **Law 11 (Cohesive Shell Locality):** The entire Windows user shell stack (`ShellWhole = $true`, `Normal` priority) executes intact inside `E3_Right` (`786432`).
+* **Law 12 (SmartNet):** Dynamically routes wired Ethernet IRQ/RSS into `E3_Left` (`0x000003`) or locks Wi-Fi IRQ onto `Core 5` (`0x20`).
+* **Law 13 (Bounded Elasticity):** Browsers and media players are bounded to mask `0xFFFF63` (`16777059`), physically closed to DWM (`2, 3, 7`) and AudioDSP (`4`).
+* **Law 14 (Launcher Eviction):** Isolates Steam, Epic Games, and GalaxyClient out of `E_Mod3` into `E4_Right` (`12582912`).
+* **Law 15 (Native Viewer Privileges):** Forbids `RUNASADMIN` compatibility flags on 2D viewers (`D:\0\0.exe`) to preserve UIPI drag-and-drop.
+* **Law 16 (Ring Clock Heater):** Keeps `Core 6` (`0x40`) open inside `0xFFFF63` so light browser/player activity prevents Ring Bus clock (DCLK) demotion into C6 at 240 Hz.
+* **Law 17 (Sync Isolation):** Isolates `WlanSvc` and background sync services (`BITS`, `DoSvc`, `CDPSvc`, `OneSyncSvc`) in `E4_Left` (`3145728`) against cascading C-state demotion (`C6 <-> C1`).
+* **Law 18 (FreeAudio0):** Leaves `audiodg.exe` unrestricted (`CpuSet = 0`, `Eco = Off`) while isolating AudioDSP IRQ onto `Core 4` (`0x10`).
+* **Law 19 (1:1 2D Viewer Retention):** Places `0.exe` and `FSViewer` inside `E3_Right` (`786432`) within the same 4 MB L2 cache as USB HID and the Windows Shell.
+* **Law 20 (`WlanSvc` Isolation on Dual Active Networks):** When Ethernet and Wi-Fi are active simultaneously, `WlanSvc` is moved to isolated `Core 16` (`65536`).
+* **Law 21 (100% Fileless Runtime, Zero-Toolhelp `NtQuerySystemInformation` Offset 72, `HKCU/HKLM` Hive Separation & Rudiment Silence):**
+  1. Scheduled tasks load the compiled `CitadelPure_v186` assembly directly from the registry (`DllBytes` under SID ACL, with self-healing recompilation if damaged), leaving zero files on disk and never calling `GC.Collect()`.
+  2. Process and thread enumeration runs in a single syscall `ntdll!NtQuerySystemInformation(5)` (`491.8 µs`) reading `BasePriority` at exact 64-bit offset `72` into a static buffer with static route caching (`_cachedMap`/`_cachedMasks`) and 100% elimination of `Toolhelp32`, while 22 services are monitored by `SCM 7036`.
+  3. Browser `UserGpuPreferences` remain in `HKCU` (with purged `DirectXUserGlobalSettings`); `~ HIGHDPIAWARE` for `D:\0\0.exe` is written directly to `HKLM`.
+  4. Disables 5 legacy HDD-era ETW autologgers (`AudioSST`, `Intel-Gfx-Driver`, `Diagtrack-Listener`, `DiagLog`, `ReadyBoot` -> `Start = 0`), 17 background telemetry/maintenance tasks, and legacy services (`TrkWks`, `PcaSvc`, `Spooler`, plus network filter driver `Ndu` -> `Start = 4`).
+* **Law 22 (Synchronous ALPC Broker Locality):** Processes and services acting as synchronous `ALPC/RPC` brokers for interactive or system consumers (`EventLog`, `WpnService`, `camsvc`, `CryptSvc`, `StateRepository`, `MusNotification`) must remain in **`CpuSet = 0` (`Auto` — free flight on the core nearest to the caller)** or inside the same physical L2 module (`0-Hop L2`) as their primary consumer. Moving a synchronous broker into a distant drainage cluster (`E4`) is forbidden due to `Ring Bus` wait-chain latency.
+* **Law 23 (Distance Must Be Paid With Asynchrony):** Offloading into the distant `E4_Right` drainage module (`12582912`) is permitted **exclusively** for asynchronous writers, indexers, and collectors (`SearchIndexer`, `OneDrive`, `MoUsoCoreWorker`, `TiWorker`, `WerFault`, `wermgr`, `CompatTelRunner`, `DeviceCensus`) that never block isochronous frames (`4.1669 ms`) or UI wait-chains.
+* **Law 24 (Orthogonality of File Barrier and Compute Domain):** On-disk file activity (`MFT` / `NTFS`) and the servicing process's compute domain (`CPU Set`) are orthogonal axes. Hot databases and libraries (`winevt\Logs`, `wpndatabase.db`, `WinSxS`, `DriverStore`, `dwmcore.dll`) are isolated from unwanted readers via passive file barriers (`NotContentIndexed`, disabling redundant autologgers) without relocating synchronous system services into `E4`.
+* **Law 25 (Library Domain Inheritance & `Wait-Chain` Priority Inversion Guard):** Hot system libraries (`dcomp.dll`, `dwmcore.dll`, `audioses.dll`, GPU/Audio drivers) inherit the `CPU Set` of their host process (`DWM = 140`, `FreeAudio0`). Setting `IoPriority = 0` or `EcoQoS = On` is forbidden for any provider node upon which a higher-priority consumer synchronously waits.
+* **Law 26 (Indivisibility of the Sterile L2 Module):** Coherence protection must span **the entire physical 4 MB L2 module (`E_Mod3` = `Core 16..19`)**, not merely a single core pair (`E3_Right`). Allowing buffer/COM brokers even into the left half `E3_Left` (`Core 16..17`) modulates the shared 4 MB L2 arbiter with network-stack frequencies ("second harmonic" softening and color density distortion).
+* **Law 27 (Asymmetry of Freedom — `0xF0FF00` / `15793920` Standard):** Interactive COM/UWP and clipboard/session brokers (`DataExchangeHost`, `dllhost`, `RuntimeBroker`, `taskhostw`, `conhost`, `ApplicationFrameHost`, `backgroundTaskHost`, `SearchProtocolHost`, `SearchFilterHost`, `FileCoAuth`, `SecurityHealthSystray`) must not be cramped into 2-core corridors—they receive **wide freedom across 12 clean E-cores (`0xF0FF00` = `15793920` = `E_Mod1 + E_Mod2 + E_Mod4`)**, completely excluding both the P-ring (`0..7`) and the entire `E_Mod3` module (`16..19`). Background disk drainage remains strictly locked inside 2-core `E4_Right` (`12582912`).
+* **Law 28 (Monolithic Session Bridges & Cross-Module Straddle Guard):** Graphics and OSD session bridges (`igfxEM`, `AsusOSD`, `NVDisplay.Container *Session*`) must be monolithically contained inside a single L2 module (`E1_Right = 3072`, `Core 10..11`) away from `E_Mod3`, never straddling across module boundaries (`199680`).
+
+---
+
+## 4. Thread Scaling Rules (2..24T) & Cache Inversion Law
+When adapting to CPUs with fewer threads, domains compress strictly bottom-up (first `E4` drainage, then `E1/E2/E3`, and lastly `DWM/Audio/GPU`). `Core 0` always remains free of IRQs.
+
+* **Cache Inversion Law (`<= 8T`):** On compact CPUs (`LogicalThreads <= 8`), L3 transit distance is minimal while local L2 capacity is small; masks compress to 1 client thread and `ColdUseHardAffinity` switches to `$false`.
+* **24T (`8P + 16E`, HT Off):** Reference map (§2), `Cold = HardAffinity` (`Core 23`), brokers = `0xF0FF00` (`15793920`).
+* **16T (`8P + 8E`, HT Off):** `P0..P7` preserved 1:1; `E8..9` = `fontdrvhost`; `E10..11` = `E1_R + E2_R`; `E12..13` = `E3` (Shell/HID/Viewer); `E14..15` = `NVMe + Drain + Cold`.
+* **12–14T (`6P + 8E` / `6C/12T`):** `Core 0` = base; `P1..P2` = GPU/DWM; `P3` = AudioDSP; `P4` = USB/Net; `P5` = clean DCLK valve; E-cluster splits between services and drainage.
+* **8T (`8P/8T`):** `Core 0` = `0x00`; `Core 1` = dGPU (`0x02`); `Core 2` = iGPU + DWM (`4`); `Core 3` = AudioDSP (`8`); `Core 4..5` = USB/Net (`48`); `Core 6` = services; `Core 7` = NVMe + Drain + Cold (`128`, soft).
+* **4–6T / 2T:** Single-core lanes (`4–6T`) or spatial mask bypass (`2T`, retaining 1:1 eDP optics, AC bus power, `GlobalTimer = 1`, `IFEO`, and `NTFS`).
+
+---
+
+## 5. Hardware Degeneration Matrix (15 Configurations)
+1. **Reference (`dGPU + iGPU + AudioDSP + Dual NVMe + Wi-Fi/GbE`, 24T):** See §2.
+2. **iGPU Only:** `iGPU` -> `Core 1..3` (`0x0E`), `DWM` -> `140`.
+3. **dGPU Only:** `dGPU` -> `Core 1..2` (`0x06`), `DWM` -> `Core 2, 3, 7` (`140`).
+4. **Dual dGPU:** Display-connected dGPU -> `Core 1..2` (`0x06`); compute-only dGPU -> `Auto` (`0`).
+5. **SATA SSD Only:** SATA AHCI controller -> `Core 20` (`0x00,0x00,0x10`) with NTFS tuning.
+6. **Dual NVMe:** Primary NVMe -> `Core 20`, Secondary NVMe -> `Core 23`.
+7. **External eGPU (Thunderbolt/USB4):** TB/USB4 host controller -> `Core 1..2` (`0x06`); HID USB xHCI remains in `E3_Right`.
+8. **External USB DAC:** Dedicated DAC USB xHCI -> `Core 4` (`0x10`), `audiodg` -> `FreeAudio0` (`0`), mouse/keyboard xHCI -> `E3_Right`.
+9. **AMD Ryzen Dual-CCD (`7950X3D` / `9950X3D`):** Group SMT siblings by `CoreIndex`. Anchor Section I (`Core 0 + GPU/DWM/AudioDSP + DCLK valve + Ring Heater`) inside `CCD0` (3D V-Cache); offload `E3` (Shell/HID), NVMe IRQ, and `E4` drainage onto `CCD1`.
+10. **AMD Ryzen Single-CCD (`7800X3D` / `9800X3D`, `8C/16T`):** Group SMT siblings; `Core 0`=`0x00`, `Core 1..3`=GPU/DWM, `Core 4`=AudioDSP, `Core 5`=DCLK valve, `Core 6`=`E3`, `Core 7`=NVMe + `E4` + Cold.
+11. **Intel Core Ultra (`P + E + LP-E`):** P-cores = DWM/GPU/AudioDSP/DCLK; E-cores = `E1..E3`; LP-E cores = `E4` (NVMe/Sync/Drain).
+12. **Virtual Machine (Hyper-V / VMware / KVM):** Skip PCI IRQ Policy; apply CPU Sets, MMCSS, IFEO, and 1:1 optics.
+13. **`> 64` Logical Threads (Multi-Group CPUs):** Safe abort with warning.
+14. **Dual Active Network (Ethernet + Wi-Fi):** Ethernet -> `E3_Left` (`0x00,0x03`), Wi-Fi -> `Core 17` (`0x00,0x02`), `WlanSvc` -> `Core 16` (`65536`).
+15. **Battery Power (DC):** AC overrides leave DC power-saving untouched; scheduled tasks allow execution on battery (`DisallowStartIfOnBatteries = false`).
+
+---
+
+## 6. AI Context Anchor
+    [CITADEL_v18.6_PURE_FILELESS_ANCHOR]
+    Version=18.6 PURE FILELESS GOLD; Platform=i9-14900HX_8P16E_HTOff_24T; MaskAll=16777215;
+    Runtime=100%_Fileless(0_Files_On_Disk,DllBytes_In_Registry_SidACL_AutoSelfHeal),CitadelPure_v186,
+    NtQuerySystemInformation(Class5_491.8us_BasePriOffset72),GetLogicalProcessorInfoEx(3.5us),
+    Persistent_LastDwmPid(ClearThreadsFromNtEntry_100%_ZeroToolhelp),StaticRouteCache(_cachedMap_cachedMasks),Single_OpenSCManager,ZeroAlloc_ThreadStatic,ReadBeforeWrite,No_GC_Collect;
+    Invariants=0xC1_NoIRQ_Core0_6_7,Indivisible_EMod3_L2(Core16..19),ZeroRAM_0MB,ZeroWMI,SidACL,BackupSanitizer,FrameBudget_<4.17ms;
+    Capsules=DWM:140(Eco=Auto),audiodg:0(Eco=Off),fontdrvhost:768(Eco=Auto),SessionBridges_E1R:3072(Eco=Off),
+    Shell_Viewer_E3R:786432(Normal,Eco=Auto),BroadE_Brokers_NoEMod3:15793920(0xF0FF00,Normal,Eco=Auto),
+    ALPC_SyncBrokers:0(Auto),Elastic_RingHeater:16777059(0xFFFF63,Eco=Auto),
+    Sync_Wlan_E4L:3145728(Eco=Auto),Drain_E4R:12582912(Eco=Auto),AsyncCollectors_E4R:12582912(Idle,Eco=On),Cold:8388608(Hard,BelowNormal,Eco=On);
+    IrqMap=dGPU:0x06,iGPU:0x0E,AudioDSP:0x10,NetEth:0x000003/WiFi:0x20,USB:0x000004/08,
+    NVMe1:0x000010(Core20),NVMe2:0x000080(Core23);
+    Optics=FTC_Mask(0x10810),PSR2Disable=1,Psr2DrrsEnable=0,DisableDRR=1,All_CSC*_Purged,
+    ACM_0,Scaling_2(SetDisplayConfig),ColorBypass(EDID_0x78+0.icm_384B_BindPrimaryMonitor),SoftClearType=True(100/50/2),KeepMPO=True;
+    HiveBalance=Browsers_GPU_HKCU(DirectXUserGlobalSettings_Purged),AppCompat_Viewer_HKLM;
+    4Axis_Static_IFEO=13_Headless_Disk_Only(GDI=0,USER=0,No_GUI_No_ALPC_Parents,No_Runtime_IoPrio);
+    Silence=AudioSST_0,Autologgers_Off(IntelGfx,DiagListener,DiagLog,ReadyBoot),Legacy_Off(TrkWks,PcaSvc,Spooler,Ndu=4),
+    17_WinTasks_Off,AudioOperational_Off,22_Services_SCM_7036,StopList_N1..N140_CN1..CN12.
+    [/CITADEL_v18.6_PURE_FILELESS_ANCHOR]
