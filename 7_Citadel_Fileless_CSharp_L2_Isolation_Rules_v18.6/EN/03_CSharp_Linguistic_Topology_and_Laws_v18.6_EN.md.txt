@@ -1,0 +1,70 @@
+# 03. Topology of C# as a "Linguistic Processor" in the Windows 11 Kernel (Laws C#-1 — C#-8, v18.6 PURE FILELESS GOLD)
+
+## 1. Philosophy: Programming Language as an Energy & Coherence Filter
+In the **Citadel Mirror Energy Coherence v18.6 PURE FILELESS GOLD (L2-Module Edition)** architecture, native C# code is treated not as a resident background daemon, but as a **one-shot linguistic and topological processor** that translates declarative registry rules (`HKLM:\SOFTWARE\Citadel`) into direct Windows kernel ABI calls (`ntdll.dll`, `kernel32.dll`, `advapi32.dll`, `user32.dll`, `mscms.dll`, `cfgmgr32.dll`, `powrprof.dll`) within a single frame budget at 240 Hz (`< 4.1669 ms`).
+
+The core principle: **C# fires impulsively, executes with zero dynamic heap allocation (`Zero-Allocation`), and exits completely, leaving `0 MB RAM` and `0% CPU` at rest.**
+
+---
+
+## 2. Empirical Verification of Native ABI Links (`QueryPerformanceCounter`)
+On the reference platform (**Intel Core i9-14900HX**, 8P + 16E, Windows 11), precision `QPC` micro-benchmarks were measured for each native Windows ABI call:
+
+| Windows ABI / C# Link | Mean Latency (`QPC`) | Architectural Verdict in `v18.6` |
+| :--- | :--- | :--- |
+| **`kernel32!GetLogicalProcessorInformationEx`** | **`3.5 µs`** | **Reference.** Ultra-fast discovery of L2/L3 cache topology and P/E clusters. |
+| **`ntdll!NtQueryInformationProcess` (Class 0)** | **`13.3 µs`** | **Reference.** Instant introspection of base priority and affinity masks. |
+| **`ntdll!NtQuerySystemInformation` (Class 5)** | **`491.8 µs`** | **Primary Runtime Scanner.** A single syscall retrieves the entire process and thread table (`SYSTEM_THREAD_INFORMATION[]` at offset `256`, stride `80` bytes) into a static buffer `_ntBuf` with zero `EPROCESS` list locks and zero `Toolhelp32`. |
+| **`avrt!AvSetMmThreadCharacteristicsW`** | **`536.3 µs`** | **Rejected for Runtime (`[C#-N5]`).** Requires holding a resident thread in RAM (`> 0 MB RAM`), violating Law 3. |
+| **`kernel32!CreateToolhelp32Snapshot` (`SNAPPROCESS` / `SNAPTHREAD`)** | **`9,854.5 µs`** | **Strictly Forbidden (`[C#-N4]`, `[N 96]`).** Nearly **20× slower** than `NtQuerySystemInformation(5)` and locks kernel process/thread lists over 240 Hz output. Eliminated **100%** in `v18.6`. |
+
+---
+
+## 3. Four Axes of Process Classification in Windows 11
+Before applying any constraint (`CPU Set`, `EcoQoS`, or static `IFEO\PerfOptions`), every process is classified along four independent physical axes:
+
+1. **Axis I — Presence of Graphics & Window Objects (`user32!GetGuiResources`: `GDI` and `USER` handles):**
+   * *Headless (`GDI = 0, USER = 0`):* background services, indexers, update workers (`SearchIndexer.exe`, `MoUsoCoreWorker.exe`, `TiWorker.exe`). Eligible for static `IFEO` (`CpuPriorityClass = 1`, `IoPriority = 0`).
+   * *Windowed / System Tray (`GDI > 0` or `USER > 0`):* `OneDrive.exe`, `msedgewebview2.exe`, `WidgetService.exe`, `Widgets.exe`. Lowering `IoPriority = 0` for these is **forbidden (`[N 94]`)**, as it introduces DWM compositor micro-desynchronization.
+2. **Axis II — Inter-Process Communication Type (`ALPC/IPC` Bridges vs. Autonomous Workers):**
+   * *Synchronous `ALPC` Brokers:* `EventLog`, `WpnService`, `camsvc`, `CryptSvc`, `StateRepository`, `esrv_svc.exe`, `AsusSoftwareManagerAgent.exe`, `WmiPrvSE`. Callers synchronously wait on their reply in a `Wait-Chain`—both `IoPriority = 0` (`[N 95]`) and offloading into distant `E4` (`[N 108]`) are forbidden.
+3. **Axis III — Child Process Inheritance of `IoPriority`:**
+   * Child processes inherit `IoPriority = 0` from their parent. Parent GUI/ALPC processes are therefore excluded from `IFEO`, leaving only terminal headless workers inside `IFEO`.
+4. **Axis IV — L2 Cache Module Membership (`E_Mod1..E_Mod4`):**
+   * On hybrid CPUs, 4 E-cores share a single physical 4 MB L2 cache and Ring Bus arbiter. Interactive COM/UWP brokers (`DataExchangeHost`, `dllhost`, `RuntimeBroker`, `taskhostw`, `conhost`, `ApplicationFrameHost`, `SecurityHealthSystray`) are isolated from the entire sterile `E_Mod3` module (`Core 16..19`) and granted wide freedom across 12 clean E-cores (`0xF0FF00` = `15793920`).
+
+---
+
+## 4. Eight Laws of the Native C# Layer (`Laws C#-1 — C#-8`)
+* **Law `C#-1` (Single-Impulse Fileless Introspection — `0 MB RAM`, `0 Files on Disk`):**
+  The compiled assembly `CitadelPure_v186` resides inside the binary registry value `DllBytes` (`HKLM:\SOFTWARE\Citadel` under SID ACL), loads into memory on Task Scheduler events (`Logon`, `Wake`, `SCM 7036`, `Display`), completes a full pass in `< 1 ms` without calling `GC.Collect()`, and unloads completely.
+* **Law `C#-2` (Single-Syscall `NtQuerySystemInformation` at Offset `BasePriority = 72`):**
+  All processes and threads are scanned in a single `ntdll!NtQuerySystemInformation(5)` call into a static buffer `_ntBuf`, reading `BasePriority` at exact 64-bit offset `72` and clearing DWM per-thread CPU Sets directly inside `ClearThreadsFromNtEntry` (`offset 256`, stride `80` bytes, `UniqueThread` at offset `48`) without `Toolhelp32`.
+* **Law `C#-3` (`Read-Before-Write` Idempotency & Single `OpenSCManager` Handle):**
+  Before calling `SetProcessDefaultCpuSetMasks`, `SetProcessInformation`, or `SetProcessAffinityMask`, the runtime reads the current state (`Get...`) and writes only upon mismatch; all 10 managed services are queried through a single `OpenSCManager` handle per pass.
+* **Law `C#-4` (Passive Static Classification Instead of Dynamic `NtSetInformationProcess`):**
+  I/O priority (`IoPriority = 0`) and base priority class (`CpuPriorityClass = 1`) are assigned by the kernel at `0 ms` of process creation via static `IFEO\PerfOptions` keys, never mutating `ProcessIoPriority` or `ProcessPagePriority` on the fly on live processes.
+* **Law `C#-5` (Declarative 6-Field `NativeRoutes` Contract & Static Route Cache):**
+  Routing rules are stored in the multi-string key `NativeRoutes` as `ProcessName|Mask|Eco|Cold|SessionOnly|ForceNormal` (including `0xF0FF00` / `15793920` for brokers and `3072` for session bridges) and cached in static fields `_cachedMap` / `_cachedMasks` across cascade impulses.
+* **Law `C#-6` (4-Axis `IFEO` Safety Filter):**
+  Only **13 headless (`GDI=0, USER=0`) disk/index agents**—excluding all GUI shells and synchronous `ALPC` bridges—are permitted inside `IFEO\PerfOptions` (`IoPriority = 0`).
+* **Law `C#-7` (Hardware-Software Color Bypass `EDID + 0.icm`):**
+  To prevent `mscms.dll` from falling back into narrow `sRGB` when factory color matrices are purged, binary `EDID_OVERRIDE` (`byte 23 = 0x78` -> `2.20` gamma + native panel gamut) is paired with a minimal 384-byte neutral profile `0.icm` (`2.207` gamma, zeroed 3×3 matrices) bound to the primary monitor via `WcsAssociateColorProfileWithDevice` / `WcsSetDefaultColorProfile`.
+* **Law `C#-8` (Passive Silence of Legacy ETW, Scheduled Tasks & Services):**
+  Background logging and legacy services are silenced via kernel configuration flags (`Start = 0` for `AudioSST`, `Intel-Gfx-Driver`, `Diagtrack-Listener`, `DiagLog`, `ReadyBoot`; `Start = 4` for driver `Ndu`; disabling `TrkWks`, `PcaSvc`, `Spooler`, and 17 telemetry/maintenance tasks).
+
+---
+
+## 5. C# Runtime Anti-Pattern Stop-List (`C#-N1 — C#-N12`)
+* **`[C#-N1]`** Holding a resident C# process in memory (`0 MB RAM` at rest is an absolute invariant).
+* **`[C#-N2]`** Calling `GC.Collect()` inside a short-lived trigger impulse.
+* **`[C#-N3]`** Dynamically allocating `new GROUP_AFFINITY[]` or re-reading `NativeRoutes` from the registry inside loops instead of `[ThreadStatic]` buffers and static `_cachedMap`/`_cachedMasks`.
+* **`[C#-N4]`** Using `CreateToolhelp32Snapshot` (`TH32CS_SNAPPROCESS` / `TH32CS_SNAPTHREAD`, `9,854.5 µs`) instead of `NtQuerySystemInformation(5)` (`491.8 µs`).
+* **`[C#-N5]`** Using `avrt!AvSetMmThreadCharacteristicsW` (`536.3 µs`) to hold resident anchor threads in RAM.
+* **`[C#-N6]`** Dynamically calling `ntdll!NtSetInformationProcess` to alter `ProcessIoPriority` (`33`) or `ProcessPagePriority` (`39`) on running processes.
+* **`[C#-N7]`** Placing windowed (`GDI/USER > 0`) or `ALPC` processes into `IFEO\PerfOptions` with `IoPriority = 0`.
+* **`[C#-N8]`** Reading `BasePriority` in `SYSTEM_PROCESS_INFORMATION` at offset `48` instead of `72`.
+* **`[C#-N9]`** Using `Get-Process` or WMI (`Get-CimInstance`) inside recurring triggers instead of `NtQuerySystemInformation(5)` and `OpenSCManager`.
+* **`[C#-N10]`** Blindly writing `SetProcessDefaultCpuSetMasks` / `SetProcessInformation` without `Read-Before-Write` checks.
+* **`[C#-N11]`** Removing a monitor ICC color profile without binding neutral `0.icm` (forces DWM into narrow `sRGB fallback`).
+* **`[C#-N12]`** Straddling session bridge masks (`199680`) or allowing COM/UWP brokers inside the sterile L2 module `E_Mod3` (`Core 16..19`).
